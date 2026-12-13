@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -984,27 +984,35 @@ def migrate_old_versions():
         log_error("gecis: " + repr(e))
 
 
+RUN_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
+
+
+def _old_startup_files():
+    folder = os.path.dirname(startup_bat_path())
+    return [os.path.join(folder, n) for n in ("RGB Tema Merkezi.bat", "KahveRGB_uygula.bat")]
+
+
 def set_startup(enabled):
-    path = startup_bat_path()
-    if enabled:
-        # cmd.exe .bat dosyasini OEM kod sayfasiyla okur; "çalışmalar" bozulmasin
-        try:
-            "".encode("oem")
-            enc = "oem"
-        except LookupError:
-            enc = "utf-8"
-        with open(path, "w", encoding=enc) as f:
-            f.write("@echo off\r\n")
-            # OpenRGB servisinin acilmasi icin kisa bir bekleme
-            f.write("timeout /t 15 /nobreak >nul\r\n")
-            f.write('start "" {}\r\n'.format(launch_cmd("--uygula")))
-    else:
-        if os.path.exists(path):
-            os.remove(path)
+    """Windows acilisinda isiklari uygula. Kayit Defteri'ndeki Run anahtarina yazilir:
+    eski .bat yonteminin aksine acilista siyah komut penceresi (CMD) acilmaz."""
+    import winreg
+    for old in _old_startup_files():  # eski surumlerin .bat dosyalari
+        if os.path.exists(old):
+            os.remove(old)
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
+        if enabled:
+            winreg.SetValueEx(k, APP_NAME, 0, winreg.REG_SZ, launch_cmd("--uygula"))
+        else:
+            try:
+                winreg.DeleteValue(k, APP_NAME)
+            except OSError:
+                pass
 
 
 def startup_enabled():
-    return os.path.exists(startup_bat_path())
+    if any(os.path.exists(p) for p in _old_startup_files()):
+        return True
+    return _reg_get(RUN_KEY, APP_NAME) is not None
 
 
 # ----------------------------------------------------------------------------
@@ -2944,6 +2952,11 @@ def run_gui():
 
 
 def run_headless():
+    if any(os.path.exists(p) for p in _old_startup_files()):
+        try:
+            set_startup(True)  # eski .bat -> Kayit Defteri (CMD penceresi bir daha acilmaz)
+        except Exception as e:
+            log_error("acilis kaydi: " + repr(e))
     settings = load_settings()
     if settings.get("oto_tema") and settings.get("oto_gunes", True):
         try:  # gun dogumu/batimi mevsimle kayar; her acilista saatleri guncelle
