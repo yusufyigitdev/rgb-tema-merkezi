@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -564,6 +564,15 @@ def run_scheduled_theme(dark):
             set_brightness(int(br))
         except Exception:
             pass
+
+
+def gui_running():
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", 56743), timeout=0.5):
+            return True
+    except OSError:
+        return False
 
 
 def single_instance():
@@ -1761,6 +1770,7 @@ def run_gui():
         fade = None  # (baslangic, onceki_renk)
         t0 = time.perf_counter()
         last_post = 0.0
+        last_static = 0.0
         sent_static = False
         while True:
             with slock:
@@ -1814,9 +1824,12 @@ def run_gui():
                 if not fade and sent_static:
                     if stop:
                         break
-                    wake.wait(0.5)
-                    wake.clear()
-                    continue
+                    if now - last_static < 30.0:
+                        wake.wait(0.5)
+                        wake.clear()
+                        continue
+                    # baska bir program (Razer Synapse vb.) rengi degistirmis olabilir: tazele
+                    sent_static = False
                 if fade:
                     s = ease((now - fade[0]) / 0.7)
                     a, b = fade[1], target
@@ -1828,6 +1841,7 @@ def run_gui():
                     out_fn = None
                     preview = target
                     sent_static = True
+                    last_static = now
             elif mode == "nefes":
                 period = 9.0 - 7.0 * hiz
                 f = 0.18 + 0.82 * (0.5 - 0.5 * math.cos(2 * math.pi * (now - t0) / period))
@@ -2943,6 +2957,18 @@ def run_headless():
         client.disconnect()
     except Exception:
         pass
+    # Razer Synapse, iCUE, Armoury Crate gibi uretici programlari acilista bizden sonra yuklenip
+    # isiklari kendi rengine cevirebilir. Birkac dakika boyunca renkleri yeniden uygula.
+    for wait_s in (20, 25, 45, 90):
+        time.sleep(wait_s)
+        if gui_running():
+            return  # pencere acildiysa isleri o devraldi
+        try:
+            client = connect(retries=2, wait=3.0)
+            apply_all(client, load_settings(), prepare=True)
+            client.disconnect()
+        except Exception as e:
+            log_error("acilis tekrar: " + repr(e))
 
 
 if __name__ == "__main__":
