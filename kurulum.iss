@@ -1,0 +1,50 @@
+; RGB Tema Merkezi - Inno Setup kurulum betigi
+; Derleme: derle.py otomatik calistirir (ya da: ISCC /DSurum=1.0.0 kurulum.iss)
+
+#ifndef Surum
+  #define Surum "1.0.0"
+#endif
+#define Ad "RGB Tema Merkezi"
+#define Exe "RGB Tema Merkezi.exe"
+
+[Setup]
+AppId={{6F3B9C2E-4A71-4D8B-9E2F-52C1A7D0B3E4}
+AppName={#Ad}
+AppVersion={#Surum}
+AppVerName={#Ad} {#Surum}
+AppPublisher=Yusuf Yiğit
+DefaultDirName={autopf}\{#Ad}
+DefaultGroupName={#Ad}
+DisableProgramGroupPage=yes
+; Yonetici izni istemeden kullanicinin kendi klasorune kurar
+PrivilegesRequired=lowest
+PrivilegesRequiredOverridesAllowed=dialog
+OutputDir=dist
+OutputBaseFilename=RGB-Tema-Merkezi-{#Surum}-kurulum
+SetupIconFile=rgb_tema_merkezi.ico
+UninstallDisplayIcon={app}\{#Exe}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+LicenseFile=LICENSE
+ArchitecturesInstallIn64BitMode=x64compatible
+
+[Languages]
+Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
+
+[Tasks]
+Name: "masaustu"; Description: "Masaüstüne kısayol oluştur"; GroupDescription: "Kısayollar:"
+
+[Files]
+Source: "dist\{#Ad}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{group}\{#Ad}"; Filename: "{app}\{#Exe}"
+Name: "{autodesktop}\{#Ad}"; Filename: "{app}\{#Exe}"; Tasks: masaustu
+
+[Run]
+Filename: "{app}\{#Exe}"; Description: "{#Ad}'ni şimdi aç"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; Windows acilis kaydini ve zamanlanmis gorevleri temizler (ayarlar silinmez)
+Filename: "{app}\{#Exe}"; Parameters: "--kaldir"; Flags: runhidden waituntilterminated; RunOnceId: "Temizlik"

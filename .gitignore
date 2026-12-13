@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+build/
+dist/
+*.spec
+*.log
+rgb_tema_ayarlar.json
+windows_yedek.json

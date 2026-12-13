@@ -1,0 +1,81 @@
+# RGB Tema Merkezi
+
+<p align="center"><img src="ekran_goruntuleri/acilis.png" width="520" alt="RGB Tema Merkezi açılış ekranı"></p>
+
+**Tek tıkla bilgisayarının ışıklarını ve Windows görünümünü aynı renge getirir.**
+Bir tema seçtiğinde klavye, mouse, fanlar, ekran kartı ve anakart ışıkları; Windows vurgu rengi (görev çubuğu, Başlat, pencere başlıkları) ve duvar kâğıdı birlikte değişir.
+
+![Temalar](ekran_goruntuleri/temalar.png)
+
+## Neden?
+
+Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için başka bir şey… Üstelik aynı renk kodu her cihazda farklı görünür: klavye pembeye, fanlar turuncuya kaçar. RGB Tema Merkezi bunu çözer:
+
+- **Tek tıkla tema:** ışıklar + Windows vurgu rengi + duvar kâğıdı birlikte.
+- **Cihaz başına renk eşitleme:** her cihazın kırmızı/yeşil/mavi gücü ayrı ayarlanır, böylece aynı renk her cihazda gözle aynı görünür. Ayarlar her renk için ayrı saklanır.
+- **Markadan bağımsız:** Razer, Logitech, Corsair, MSI, ASUS, Gigabyte… [OpenRGB](https://openrgb.org)'nin tanıdığı her cihaz.
+
+## Özellikler
+
+- 12 hazır tema ve kendi temalarını kaydetme
+- Yumuşak renk geçişi, **Nefes** ve **Renk döngüsü** efektleri
+- Genel parlaklık, tüm ışıkları kapatma, **gece modu** (koyu temada ışıkları kısar)
+- **Otomatik açık/koyu tema:** şehrine göre gün doğumu/batımı ya da kendi saatlerin; oyun oynarken geçişi bekler
+- Koyu/açık tema, şeffaflık, görev çubuğu hizası, duvar kâğıdı yerleşimi, monitör parlaklığı (DDC/CI)
+- Windows açılışında ışıkları pencere açmadan uygular
+- Windows ayarlarını değiştirmeden önce yedek alır; tek tıkla eski haline döner
+
+![Işık efektleri](ekran_goruntuleri/efekt.png)
+
+## Kurulum
+
+1. **OpenRGB'yi kur:** <https://openrgb.org/releases.html>
+   Anakart ve bellek ışıkları için OpenRGB'nin istediği **PawnIO** sürücüsünü de kur.
+2. OpenRGB'de **Settings → SDK Server → Start Server**'a bas. (OpenRGB'yi Windows ile başlatmak için *Start at login* ve *Start minimized* seçeneklerini aç.)
+3. [Sürümler](../../releases) sayfasından **RGB-Tema-Merkezi-…-kurulum.exe** dosyasını indirip çalıştır.
+   Kurulumsuz kullanmak istersen **…-tasinabilir.zip** dosyasını bir klasöre aç ve `RGB Tema Merkezi.exe`'yi çalıştır.
+
+> Program yönetici izni istemez. Ayarların `%APPDATA%\RGB Tema Merkezi` klasöründe saklanır.
+> Windows SmartScreen "tanınmayan uygulama" uyarısı verirse: **Ek bilgi → Yine de çalıştır**. (Program imzalı değil; kaynak kodu bu depoda.)
+
+OpenRGB kurulu değilse program yine açılır: Windows görünümü özellikleri çalışır, OpenRGB açıldığında ışıklara kendiliğinden bağlanır.
+
+## İlk ayar: renkleri eşitleme
+
+1. Bir tema seç (ör. **Buz mavisi**).
+2. **Cihaz ayarı** sayfasında her cihaz için sekme var. Bir cihaz diğerlerinden farklı görünüyorsa:
+   - pembe/mor kaçıyorsa **Mavi gücü**'nü,
+   - sarı/turuncu kaçıyorsa **Yeşil gücü**'nü azalt,
+   - fazla parlaksa **Parlaklık**'ı düşür.
+3. Fan ve soğutucu gibi anakarta bağlı ışıklarda her bağlantı (JRAINBOW1, JRAINBOW2…) ayrı ayarlanabilir.
+
+Ayarlar her renk için ayrı saklanır; bir rengi bir kez eşitlemen yeter.
+
+## Kaynaktan çalıştırma
+
+Python 3.10+ (Windows):
+
+```
+python rgb_tema_merkezi.pyw
+```
+
+Gerekli tek kütüphane (`openrgb-python`) `openrgb/` klasöründe gelir.
+
+## Derleme
+
+```
+python derle.py
+```
+
+`dist/` klasörüne exe'yi, taşınabilir zip'i ve ([Inno Setup](https://jrsoftware.org/isinfo.php) kuruluysa) kurulum dosyasını üretir.
+GitHub'da `v1.0.0` gibi bir etiket atıldığında **Derle** iş akışı bunları otomatik oluşturup Sürümler sayfasına ekler.
+
+## Bilinen sınırlar
+
+- Yalnızca Windows 10/11.
+- Çok koyu renklerde (ör. Petrol, kahverengi) LED'ler kademeli değişebilir; bu LED donanımının sınırıdır.
+- Efektler (Nefes, Renk döngüsü) program açıkken çalışır; kapatınca ışıklar seçili renkte sabit kalır.
+
+## Lisans
+
+GPL-3.0 — bkz. [LICENSE](LICENSE). Üçüncü taraf bileşenler: [UCUNCU_TARAF.md](UCUNCU_TARAF.md).
