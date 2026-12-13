@@ -68,7 +68,7 @@ python derle.py
 ```
 
 `dist/` klasörüne exe'yi, taşınabilir zip'i ve ([Inno Setup](https://jrsoftware.org/isinfo.php) kuruluysa) kurulum dosyasını üretir.
-GitHub'da `v1.0.0` gibi bir etiket atıldığında **Derle** iş akışı bunları otomatik oluşturup Sürümler sayfasına ekler.
+GitHub'da `main` dalına her gönderimde **Derle** iş akışı bunları otomatik oluşturur ve programdaki sürüm numarasıyla (ör. v1.0.0) Sürümler sayfasına ekler.
 
 ## Bilinen sınırlar
 
