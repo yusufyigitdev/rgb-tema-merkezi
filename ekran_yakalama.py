@@ -7,6 +7,8 @@ import time
 
 import numpy as np
 
+import teshis as _teshis
+
 _now = time.monotonic          # testlerde degistirilebilir
 YENIDEN_ACMA_ARALIGI = 1.0     # sn: yeniden acma en fazla saniyede bir
 DXCAM_YENIDEN_ARALIGI = 30.0   # sn: dxcam dusunce bu aralikla tekrar denenir
@@ -149,8 +151,13 @@ class Capturer:
                 self._arka = yeni
             else:
                 self._arka = eski
+        tz = _teshis.aktif()
         try:
+            if tz is not None:
+                _t = time.perf_counter()
             kare = self._arka.grab()
+            if tz is not None:
+                tz.ekle("ham_grab", (time.perf_counter() - _t) * 1000)
         except Exception:
             self._birak()
             self._son_deneme = _now()
@@ -163,7 +170,14 @@ class Capturer:
         if kare is None:
             return None
         self._hata = 0
-        return kucult(np.asarray(kare), self.width, self.height)
+        kare = np.asarray(kare)
+        if tz is None:
+            return kucult(kare, self.width, self.height)
+        tz.kaydet(kaynak=kare.shape)
+        _t = time.perf_counter()
+        sonuc = kucult(kare, self.width, self.height)
+        tz.ekle("kucult", (time.perf_counter() - _t) * 1000)
+        return sonuc
 
     def close(self):
         self._birak()

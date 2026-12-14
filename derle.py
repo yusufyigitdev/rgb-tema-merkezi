@@ -49,6 +49,7 @@ def build():
         "--hidden-import", "arayuz",
         "--hidden-import", "isik_motoru",
         "--hidden-import", "ekran_yakalama",
+        "--hidden-import", "teshis",
         "--collect-submodules", "dxcam",
         # dxcam'in numpy islemcisi derlenmis Cython cekirdegi: dinamik yuklendigi icin acikca eklenir
         # (yoksa dxcam sessizce cv2'ye duser, cv2 de yok: ekran senkronu mss'e kalir)

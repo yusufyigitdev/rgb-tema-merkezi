@@ -2198,6 +2198,10 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
     connect_fn = connect_fn or connect
     client, cap, smooth = None, None, {}
     gate = LiveWriteGate(clock)
+    import teshis
+    tz = teshis.Teshis("arkaplan", VERSION, DATA_DIR)
+    teshis.bagla(tz)
+    pc = time.perf_counter
     prepared = set()  # Direct modu cihaz basina bir kez: her yeniden baglantida anakart kirpiyordu
     settings, read_at = None, 0.0
     t0 = clock()
@@ -2235,6 +2239,7 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
             if settings is None or now - read_at >= 1.0:
                 settings, read_at = load_settings(), now
             mode = settings.get("efekt", "sabit")
+            tz.tick(mode)
             if now - gui_at >= 0.25 and mode in LIVE_MODES:
                 gui_on, gui_at = gui_running(), now
             if mode not in LIVE_MODES or gui_on:
@@ -2281,19 +2286,33 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
                     smooth = {}
                 bolge = {r: None for r in ROLES}
                 try:  # isiklar kapaliyken ekran yakalanmaz
+                    if tz.on:
+                        _t = pc()
                     kare = cap.grab() if cap is not None and scale > 0.001 else None
+                    if tz.on:
+                        tz.ekle("grab", (pc() - _t) * 1000)
+                        tz.kaydet(arka=getattr(cap, "backend", None))
                     if kare is not None:
+                        if tz.on:
+                            _t = pc()
                         bolge = analyze_screen(kare, float(snap.get("ekran_canlilik", 0.6)))
+                        if tz.on:
+                            tz.ekle("analiz", (pc() - _t) * 1000)
                 except Exception as e:
                     hata("ekran analizi (arka plan): " + repr(e))
                 yum = float(snap.get("ekran_yumusaklik", 0.5))
                 alpha = 0.6 - 0.5 * min(1.0, max(0.0, yum))
                 renk = {}
+                if tz.on:
+                    _t = pc()
                 for r in ROLES:
                     sm = smooth.setdefault(r, Smoother(alpha))
                     sm.alpha = alpha
                     c = sm.step(bolge[r])
                     renk[r] = c if c is not None else hex_to_rgb(snap["hedef"])
+                if tz.on:
+                    tz.ekle("yumusat", (pc() - _t) * 1000)
+                    tz.kaydet(hedef=renk)
                 tipler = {d.name: getattr(getattr(d, "type", None), "name", None) for d in client.devices}
                 yerlesim = dict(snap.get("cihaz_yerlesimi", {}))
 
@@ -2301,10 +2320,18 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
                     return calibrate(renk[device_role(name, tipler.get(name), yerlesim)], cal)
                 out_fn = ekran_fn
             if gate.due(client, snap, out_fn, scale):  # ayni kare tekrar yazilmaz
+                if tz.on:
+                    _t = pc()
                 results = apply_all(client, snap, out_fn=out_fn, scale=scale, log=False, live=True)
+                if tz.on:
+                    tz.ekle("apply", (pc() - _t) * 1000)
+                    tz.yazilan += 1
+                    tz.kaydet(cikis={r[0]: r[1] for r in results})
                 bad = [r for r in results if r[2]]
                 if bad:
                     raise bad[0][2]
+            elif tz.on:
+                tz.atlanan += 1
             stop.wait(1.0 / fps)
         except Exception as e:
             hata("canli isiklar (arka plan): " + repr(e))
@@ -2348,6 +2375,8 @@ def bridge_keep(bridge, rgb):
 
 def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True, live=False):
     import traceback
+    import teshis
+    tz = teshis.aktif()
     target = hex_to_rgb(settings["hedef"])
     if scale is None:
         scale = master_scale(settings)
@@ -2386,7 +2415,11 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
         if prepare:
             prepare_device(dev)
         try:
+            if tz is not None:
+                _t = time.perf_counter()
             send_device_color(dev, out, cal)
+            if tz is not None:
+                tz.cihaz_ekle(dev.name, (time.perf_counter() - _t) * 1000)
             results.append((dev.name, out, None))
         except Exception as e:
             if log:

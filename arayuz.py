@@ -323,6 +323,10 @@ class LightEngine:
         smooth = {}
         cap_dead = False
         gate = m.LiveWriteGate()  # canli modlarda ayni kare tekrar yazilmaz
+        import teshis
+        tz = teshis.Teshis("pencere", m.VERSION, m.DATA_DIR)
+        teshis.bagla(tz)
+        pc = time.perf_counter
         while True:
             with self.lock:
                 stop = self.state["stop"]
@@ -333,6 +337,7 @@ class LightEngine:
                 arkaplan = self.settings.get("arkaplan", True)
             if mode not in m.LIVE_MODES:
                 mode = "sabit"  # bilinmeyen efekt: sabit say
+            tz.tick(mode)
             if dirty or snap is None:
                 try:
                     snap = self._snapshot()
@@ -440,11 +445,20 @@ class LightEngine:
                     self.state["ekran_backend"] = getattr(cap, "backend", "yok")
                 bolge = {r: None for r in ROLES}
                 try:  # isiklar kapaliyken ekran yakalanmaz
+                    if tz.on:
+                        _t = pc()
                     kare = cap.grab() if cap is not None and scale > 0.001 else None
+                    if tz.on:
+                        tz.ekle("grab", (pc() - _t) * 1000)
+                        tz.kaydet(arka=getattr(cap, "backend", None))
                     if kare is not None:
                         with self.lock:
                             vivid = float(self.settings.get("ekran_canlilik", 0.6))
+                        if tz.on:
+                            _t = pc()
                         bolge = analyze_screen(kare, vivid)
+                        if tz.on:
+                            tz.ekle("analiz", (pc() - _t) * 1000)
                 except Exception as e:
                     m.log_error("ekran analizi: " + repr(e))
                 with self.lock:
@@ -452,11 +466,16 @@ class LightEngine:
                     yerlesim = dict(self.settings.get("cihaz_yerlesimi", {}))
                 alpha = 0.6 - 0.5 * min(1.0, max(0.0, yum))
                 renk = {}
+                if tz.on:
+                    _t = pc()
                 for r in ROLES:
                     sm = smooth.setdefault(r, Smoother(alpha))
                     sm.alpha = alpha
                     c = sm.step(bolge[r])
                     renk[r] = c if c is not None else m.hex_to_rgb(target)  # renk yoksa tema rengi
+                if tz.on:
+                    tz.ekle("yumusat", (pc() - _t) * 1000)
+                    tz.kaydet(hedef=renk)
                 tipler = {d.name: getattr(getattr(d, "type", None), "name", None) for d in client.devices}
                 out_fn = self._ekran_out_fn(renk, tipler, yerlesim)
                 roller = {r: m.rgb_to_hex(renk[r]) for r in ROLES}
@@ -478,10 +497,18 @@ class LightEngine:
             if mode == "sabit":
                 gate.reset()  # sabit yazim kopruleri surdurur: canliya donunce ilk kare mutlaka yazilsin
             elif not gate.due(client, snap, out_fn, scale):
+                if tz.on:
+                    tz.atlanan += 1
                 time.sleep(1.0 / 30 if mode == "ekran" else 1.0 / 24)  # ayni kare: yazma
                 continue
             try:
+                if tz.on:
+                    _t = pc()
                 results = m.apply_all(client, snap, out_fn=out_fn, scale=scale, log=False, live=(mode != "sabit"))
+                if tz.on:
+                    tz.ekle("apply", (pc() - _t) * 1000)
+                    tz.yazilan += 1
+                    tz.kaydet(cikis={r[0]: r[1] for r in results})
                 bad = [r for r in results if r[2]]
                 if bad:
                     raise bad[0][2]
