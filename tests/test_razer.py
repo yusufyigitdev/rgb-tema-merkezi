@@ -97,9 +97,13 @@ class FakeBridge:
 
     def __init__(self):
         self.sent = []
+        self.paused = []
 
     def set_color(self, rgb):
         self.sent.append(rgb)
+
+    def pause(self, flag=True):
+        self.paused.append(flag)
 
 
 def test_uretici_varken_o_markaya_openrgb_ile_yazilmaz(app, monkeypatch):
@@ -125,6 +129,24 @@ def test_uretici_varken_o_markaya_openrgb_ile_yazilmaz(app, monkeypatch):
     # ayar kapatilinca ureticinin programina gonderilmez
     s["uyumlu_mod"] = False
     app.reset_vendor_cache()
+    app.apply_all(Cl, s)
+    assert len(rz.sent) == 1
+
+
+def test_canli_modda_kopru_durur(app, monkeypatch):
+    monkeypatch.setattr(app.RazerBridge, "available", classmethod(lambda c: True))
+    for cls in (app.LogitechBridge, app.AsusBridge, app.SteelSeriesBridge):
+        monkeypatch.setattr(cls, "available", classmethod(lambda c: False))
+    app.reset_vendor_cache()
+
+    class Cl:
+        devices = [Dev("Razer BlackWidow V4 X"), Dev("MSI B550M")]
+    rz = FakeBridge()
+    monkeypatch.setitem(app.BRIDGES, "razer", rz)
+    s = {"hedef": "#A8E6FF", "cihazlar": {}}
+    app.apply_all(Cl, s, live=True)
+    assert rz.sent == [] and rz.paused == [True]
+    assert Cl.devices[0].got and Cl.devices[1].got  # OpenRGB yazimi suruyor
     app.apply_all(Cl, s)
     assert len(rz.sent) == 1
 

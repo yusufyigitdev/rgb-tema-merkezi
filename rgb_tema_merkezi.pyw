@@ -2161,7 +2161,7 @@ def send_device_color(dev, out, cal):
         apply_to_device(dev, out)
 
 
-def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True):
+def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True, live=False):
     import traceback
     target = hex_to_rgb(settings["hedef"])
     if scale is None:
@@ -2169,6 +2169,14 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
     results = []
     active = active_vendors(settings)
     vendor_sent = set()
+    if live:
+        # Canli modda (nefes, dongu, ekran) yalniz OpenRGB yazar; uretici kopruleri duraklatilir
+        # (bir sonraki set_color onlari kendiliginden surdurur)
+        for cls in active:
+            bridge = BRIDGES.get(cls.key)
+            if bridge is not None:
+                bridge.pause(True)
+            vendor_sent.add(cls.key)
     for dev in client.devices:
         cal = settings["cihazlar"].get(dev.name) or default_cal_for(dev.name)
         settings["cihazlar"][dev.name] = cal
