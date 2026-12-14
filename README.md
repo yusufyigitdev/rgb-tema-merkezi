@@ -19,6 +19,7 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 
 ## Özellikler
 
+- **Ekran senkronu:** ışıklar ekrandaki renkleri taşır (film, oyun, masaüstü); pencere kapalıyken de arka planda çalışır
 - **Windows 11 tasarımı:** Ayarlar uygulamasıyla aynı görünüm; Windows açık/koyu moduna kendiliğinden uyar
 - 12 hazır tema ve kendi temalarını kaydetme
 - Yumuşak renk geçişi, **Nefes** ve **Renk döngüsü** efektleri
@@ -33,7 +34,7 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 - **Windows Dinamik Aydınlatma:** Windows 11'in ışık sistemini destekleyen her marka cihaz, tek anahtarla temanın Windows vurgu rengine bağlanır
 - Windows ayarlarını değiştirmeden önce yedek alır; tek tıkla eski haline döner
 
-![Işık efektleri](ekran_goruntuleri/efekt.png)
+![Canlı ışıklar](ekran_goruntuleri/efekt.png)
 
 ## Kurulum
 

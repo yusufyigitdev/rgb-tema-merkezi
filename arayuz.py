@@ -1316,6 +1316,8 @@ class MainWindow(FluentWindow):
             cb.currentIndexChanged.connect(on_cb)
             self.yerlesim_combos[d.name] = cb
             card.addGroupWidget(Row(d.name, [cb]))
+        if hasattr(self, "relayout_efekt"):
+            self.relayout_efekt()
 
     # ================================================================== WINDOWS
     def build_windows(self):

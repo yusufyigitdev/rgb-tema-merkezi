@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.9.0"
+VERSION = "2.0.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)

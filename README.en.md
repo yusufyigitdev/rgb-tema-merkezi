@@ -17,6 +17,7 @@ One app for the lights, Windows Settings for the accent color, something else fo
 
 ## Features
 
+- **Screen sync:** lights follow the colors on your screen (movies, games, desktop), even with the window closed
 - 12 built-in themes, plus your own
 - Smooth fades, **Breathing** and **Color cycle** effects
 - Overall brightness, all-lights-off, **night mode** (dims lights in dark mode)
