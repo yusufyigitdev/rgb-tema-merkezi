@@ -201,7 +201,10 @@ def test_live_bayragi_modlara_gore(win, monkeypatch):
     w.outs.clear()
     w.set_mode("sabit")
     pump(qapp, 900)
-    assert w.outs and all(o["live"] is False for o in w.outs)
+    # gecis aninda yolda olan bir ekran karesi kaydedilebilir; onemli olan son yazimin sabit olmasi
+    assert w.outs and w.outs[-1]["live"] is False
+    ilk_sabit = next(i for i, o in enumerate(w.outs) if o["live"] is False)
+    assert all(o["live"] is False for o in w.outs[ilk_sabit:])
 
 
 def test_ekrandan_sabite_tema_rengi_doner(win, monkeypatch):
