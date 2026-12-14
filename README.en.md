@@ -40,7 +40,7 @@ One app for the lights, Windows Settings for the accent color, something else fo
 
 ## Support the project
 
-RGB Theme Center is free and open source, made by one person. If you like it: ⭐ star the repo, and watch for the upcoming **Microsoft Store** version — buying it there directly supports development.
+RGB Theme Center is free and open source, made by one person. If you like it: support it on **[Kreosus](https://kreosus.com/yusufyigit)** (one-time or monthly), and ⭐ star the repo.
 
 ## License
 

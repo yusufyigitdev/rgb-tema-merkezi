@@ -89,8 +89,8 @@ GitHub'da `main` dalına her gönderimde **Derle** iş akışı bunları otomati
 
 RGB Tema Merkezi ücretsiz ve açık kaynaklı; tek bir kişi tarafından geliştiriliyor. İşine yaradıysa:
 
+- ☕ **[Kreosus'tan destek ol](https://kreosus.com/yusufyigit)** — tek seferlik ya da aylık, istediğin kadar. Uygulamanın gelişmesine doğrudan katkı olur.
 - ⭐ Bu depoya **yıldız** ver; daha çok kişinin bulmasını sağlar.
-- 🛒 Yakında **Microsoft Store** sürümü: tek tıkla kurulum ve otomatik güncelleme. Store'dan almak geliştirmeye doğrudan destek olur.
 - 💬 Hata ve öneri için [Issues](../../issues) sayfasına yaz.
 
 ## Lisans
