@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.4.4"
+VERSION = "1.5.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1279,6 +1279,32 @@ MODE_FLAG_PER_LED = 1 << 5
 MODE_FLAG_MANUAL_SAVE = 1 << 8  # OpenRGB: bu mod cihazin kendi hafizasina kaydedilebilir
 
 
+# Isiklari kendi bildigi renge ceviren uretici programlari: calisirlarsa renkler acilista ve arada
+# eski haline doner (MSI Mystic Light bu bilgisayarda bunu yapiyordu).
+CONFLICTS = (
+    ("MSI Center (Mystic Light)", ("ledkeeper2.exe", "mystic_light_service.exe", "lightkeeperservice.exe")),
+    ("Razer Synapse / Chroma", ("razerappengine.exe", "rzchromasdkservice.exe", "razer synapse 3.exe")),
+    ("ASUS Armoury Crate", ("armourycrate.service.exe", "lightingservice.exe", "armourycrate.usersessionhelper.exe")),
+    ("Corsair iCUE", ("icue.exe", "corsair.service.exe")),
+    ("Logitech G HUB", ("lghub_agent.exe", "lghub.exe")),
+    ("SignalRGB", ("signalrgb.exe",)),
+    ("Gigabyte RGB Fusion", ("rgbfusion.exe",)),
+)
+
+
+def find_conflicts():
+    """Calisan cakisan isik programlarinin adlari."""
+    if sys.platform != "win32":
+        return []
+    try:
+        r = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True,
+                           encoding="oem", errors="replace", creationflags=0x08000000)
+        running = {line.split('","')[0].strip('"').lower() for line in r.stdout.splitlines() if line}
+    except Exception:
+        return []
+    return [name for name, exes in CONFLICTS if any(e in running for e in exes)]
+
+
 def hardware_save_mode(dev):
     """Cihazin hafizasina kaydedilebilen, LED basina renk alan modu (ornek: MSI anakartta 'Static').
     'Direct' modu (canli kontrol) hafizaya kaydedilemez; acilista eski renk o yuzden gorunuyordu."""
@@ -1289,18 +1315,20 @@ def hardware_save_mode(dev):
     return None
 
 
-def save_to_hardware(client, settings, results):
+def save_to_hardware(client, settings, results, force=False):
     """Sabit rengi cihazlarin kendi hafizasina yaz. Boylece bilgisayar acilirken, kapanirken ve
     program ya da OpenRGB calismadan once de (BIOS ekranindan itibaren) dogru renk yanar.
     Hafizayi yormamak icin yalnizca renk ya da ayar degistiyse yazar. Cihaz kisa bir an kaydedilebilir
     moda gecer, renk yazilir, sonra canli kontrol moduna (Direct) geri doner."""
-    if not settings.get("donanima_yaz"):
-        # Kapali: MSI anakartta OpenRGB uzerinden hafizaya yazma acilis rengini degistirmedi
-        # (bilgisayarda denendi). Ise yaramayan yazmalarla kart hafizasini yormamak icin varsayilan kapali.
+    if not (force or settings.get("donanima_yaz")):
+        # Otomatik yazma varsayilan kapali: kart hafizasini gereksiz yere yormamak icin kullanici
+        # "Acilis rengini anakarta kaydet" dugmesine basinca (force) ya da anahtari acinca yazilir.
         return False
     import zlib
     from openrgb.utils import ModeColors
     saved = settings.setdefault("donanim_kayit", {})
+    if force:
+        saved.clear()
     by_name = {name: (out, err) for name, out, err in results}
     changed = False
     for dev in client.devices:

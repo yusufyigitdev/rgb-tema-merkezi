@@ -93,6 +93,18 @@ EN_EXTRA = {
     "Işık efektleri": "Lighting effects", "Windows görünümü": "Windows appearance", "Kişiselleştirme Merkezi": "Personalization Center",
     "Ekran kartı": "Graphics card", "Klavye": "Keyboard", "Mouse": "Mouse", "Kulaklık": "Headset", "Bellek": "Memory",
     "Anakart · fanlar": "Motherboard · fans", "Gece ışığı": "Night light", "Hız": "Speed", "Efekt": "Effect",
+    "Açılış rengi": "Startup color", "Şimdiki rengi açılış rengi olarak kaydet": "Save the current color as the startup color",
+    "Anakart bu rengi kendi hafızasında tutar; bilgisayar açılırken, Windows yüklenmeden önce de bu renkte yanar.":
+        "The motherboard keeps this color in its own memory, so it lights up in it while the PC boots, even before Windows loads.",
+    "Tema değişince açılış rengini de güncelle": "Update the startup color when the theme changes",
+    "Kapalıyken kart hafızasına yalnızca düğmeye bastığında yazılır.": "When off, the board memory is written only when you press the button.",
+    "Açılış rengi anakarta kaydedildi. Bilgisayar açılırken bu renkte yanacak.": "Startup color saved to the motherboard. It will light up in this color at boot.",
+    "Bu cihazlar açılış rengini kaydetmeyi desteklemiyor.": "These devices don't support saving a startup color.",
+    "Açılış rengini kaydetmek için efekti Sabit yap.": "Set the effect to Static to save a startup color.",
+    "Işıklarla çakışan program çalışıyor": "A conflicting lighting app is running",
+    "bu program ışıkları kendi rengine çeviriyor; renkler açılışta ve arada eski haline dönebilir. Kaldırmanı öneririm.":
+        "it switches the lights to its own colors, so colors may revert at startup or randomly. I recommend uninstalling it.",
+    "Uygulamaları aç": "Open apps",
     "Yerleşim": "Fit", "Dil": "Language", "Ertele": "Postpone", "Devam et": "Resume", "Şehir": "City",
 }
 
@@ -308,13 +320,19 @@ class LightEngine:
                     fade = None
                     sent_static = False
                 if not fade and sent_static:
-                    if save_at and now >= save_at and last_results and not stop:
+                    with self.lock:
+                        force = self.state.pop("save_now", False)
+                    if (force or (save_at and now >= save_at)) and last_results and not stop:
                         save_at = 0.0
-                        try:  # renk birkac saniye sabit kaldi: cihaz hafizasina da yaz
+                        try:  # renk sabit: acilis rengi olarak cihaz hafizasina da yaz
                             with self.lock:
-                                m.save_to_hardware(client, self.settings, last_results)
+                                ok = m.save_to_hardware(client, self.settings, last_results, force=force)
+                            if force:
+                                self.out.put(("kayit", ok))
                         except Exception as e:
                             m.log_error("donanima kayit: " + repr(e))
+                            if force:
+                                self.out.put(("kayit", False))
                     if stop:
                         break
                     if now - last_static < 30.0:
@@ -1456,7 +1474,32 @@ class MainWindow(FluentWindow):
         self.dev_seg = SegmentedWidget(pg.view)
         pg.add(self.dev_seg, 12)
         self.dev_stack = QStackedWidget(pg.view)
-        pg.add(self.dev_stack)
+        pg.add(self.dev_stack, 18)
+        g = pg.section(T("Açılış rengi"))
+        sb = PrimaryPushButton(FIF.SAVE, T("Kaydet"))
+
+        def save_now():
+            if not self.engine.get("connected"):
+                self.toast("Işık sunucusu bekleniyor…", error=True)
+                return
+            if self.settings.get("efekt", "sabit") != "sabit":
+                self.toast("Açılış rengini kaydetmek için efekti Sabit yap.", error=True)
+                return
+            self.engine.set(save_now=True)
+        sb.clicked.connect(save_now)
+        g.addSettingCard(card_with(FIF.SAVE, T("Şimdiki rengi açılış rengi olarak kaydet"),
+                                   T("Anakart bu rengi kendi hafızasında tutar; bilgisayar açılırken, Windows yüklenmeden önce de bu renkte yanar."),
+                                   [sb]))
+
+        def auto_save(v):
+            with self.engine.lock:
+                self.settings["donanima_yaz"] = bool(v)
+            self.save()
+            if v:
+                self.engine.request()
+        g.addSettingCard(card_with(FIF.SYNC, T("Tema değişince açılış rengini de güncelle"),
+                                   T("Kapalıyken kart hafızasına yalnızca düğmeye bastığında yazılır."),
+                                   [switch(self.settings.get("donanima_yaz"), auto_save, self.m)]))
         self.dev_page = pg
         self.build_device_tabs()
         return pg
@@ -1681,6 +1724,24 @@ class MainWindow(FluentWindow):
             self.bridge.call.emit(ask)
         threading.Thread(target=work, daemon=True).start()
 
+    def check_conflicts(self):
+        """Isiklarla kavga eden uretici programlari calisiyorsa kalici bir uyari goster."""
+        def work():
+            names = self.m.find_conflicts()
+            if names:
+                self.bridge.call.emit(lambda: self.show_conflicts(names))
+        threading.Thread(target=work, daemon=True).start()
+
+    def show_conflicts(self, names):
+        T = self.T
+        bar = InfoBar.warning(
+            title=T("Işıklarla çakışan program çalışıyor"),
+            content=", ".join(names) + " — " + T("bu program ışıkları kendi rengine çeviriyor; renkler açılışta ve arada eski haline dönebilir. Kaldırmanı öneririm."),
+            orient=Qt.Vertical, isClosable=True, position=InfoBarPosition.TOP, duration=-1, parent=self)
+        btn = PushButton(T("Uygulamaları aç"))
+        btn.clicked.connect(lambda: os.startfile("ms-settings:appsfeatures"))
+        bar.addWidget(btn)
+
     # ================================================================== durum
     def refresh_all(self):
         m, T, s = self.m, self.T, self.settings
@@ -1698,6 +1759,11 @@ class MainWindow(FluentWindow):
                 kind, data = self.engine.out.get_nowait()
                 if kind == "baglanti_yok":
                     self.toast("Işık sunucusuna (OpenRGB) bağlanılamadı. Windows görünümü özellikleri çalışıyor; bağlantı gelince kendim bağlanırım.", error=True)
+                elif kind == "kayit":
+                    if data:
+                        self.toast("Açılış rengi anakarta kaydedildi. Bilgisayar açılırken bu renkte yanacak.")
+                    else:
+                        self.toast("Bu cihazlar açılış rengini kaydetmeyi desteklemiyor.", error=True)
                 elif kind == "koptu":
                     self.toast("Bağlantı koptu, yeniden bağlanıyor…", error=True)
                 elif kind == "cihazlar":
@@ -1795,6 +1861,7 @@ def run(m, lock_sock):
         QTimer.singleShot(4000, done)
     else:
         QTimer.singleShot(5000, lambda: win.check_update(manual=False))
+        QTimer.singleShot(2500, win.check_conflicts)
     rc = app.exec()
     if listener is not None:
         try:

@@ -98,3 +98,33 @@ def test_donanima_kayit_yalnizca_degisince(app):
     assert fan.log == []
     app.save_to_hardware(Cl, s, [("Anakart", (40, 50, 60), None)])
     assert ("Static", True, 1) in fan.log
+
+
+def test_dugmeyle_kayit_anahtar_kapaliyken_de_yazar(app):
+    class Mode:
+        def __init__(self, name, flags):
+            self.name, self.flags, self.color_mode = name, flags, 3
+
+    class Dev:
+        name = "Anakart"
+        modes = [Mode("Direct", 32), Mode("Static", 304)]
+        leds, zones, saves = [0], [], 0
+
+        def set_mode(self, md, save=False):
+            Dev.saves += int(save)
+
+        def set_color(self, c, fast=False):
+            pass
+
+    class Cl:
+        devices = [Dev()]
+    s = {"cihazlar": {"Anakart": {}}, "donanim_kayit": {"Anakart": "v2:#000000:1"}}
+    res = [("Anakart", (1, 2, 3), None)]
+    assert app.save_to_hardware(Cl, s, res, force=True) is True
+    assert app.save_to_hardware(Cl, s, res, force=True) is True  # dugme her basista yazar
+    assert Dev.saves == 2
+
+
+def test_cakisan_program_listesi(app):
+    names = [n for n, _ in app.CONFLICTS]
+    assert any("MSI" in n for n in names) and any("Razer" in n for n in names)
