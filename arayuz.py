@@ -1762,7 +1762,12 @@ def run(m, lock_sock):
     win.show()
     QTimer.singleShot(700, splash.finish)
     listener = None
-    if look == "oto":
+    try:
+        import darkdetect
+        can_listen = not darkdetect.listener.__module__.endswith("_dummy")
+    except Exception:
+        can_listen = False
+    if look == "oto" and can_listen:
         try:  # Windows acik/koyu moda gecince pencere de gecsin
             listener = SystemThemeListener(app)
             listener.start()
