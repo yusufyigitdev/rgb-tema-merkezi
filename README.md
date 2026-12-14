@@ -23,6 +23,9 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 - Yumuşak renk geçişi, **Nefes** ve **Renk döngüsü** efektleri
 - Genel parlaklık, tüm ışıkları kapatma, **gece modu** (koyu temada ışıkları kısar)
 - **Otomatik açık/koyu tema:** şehrine göre gün doğumu/batımı ya da kendi saatlerin; oyun oynarken geçişi bekler
+- Geçişte o moda ait duvar kâğıdı, parlaklık, **fare imleci, vurgu rengi, dokunmatik klavye teması, .theme dosyası**, gri tonlama filtresi ve kendi betiğin
+- **Erteleme** (1 saat, 3 saat, sonraki geçişe kadar), **kısayollar** (Ctrl+Alt+D, Ctrl+Alt+E), **pil ile koyu tema**
+- Uykudan uyanınca ışıkları ve doğru modu yeniden uygular; yeni sürüm çıkınca haber verir
 - Koyu/açık tema, şeffaflık, görev çubuğu hizası, duvar kâğıdı yerleşimi, monitör parlaklığı (DDC/CI)
 - Windows açılışında ışıkları pencere açmadan uygular
 - Windows ayarlarını değiştirmeden önce yedek alır; tek tıkla eski haline döner

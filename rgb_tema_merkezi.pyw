@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -600,18 +600,30 @@ def fullscreen_app_running():
            (rc.bottom - rc.top) >= user32.GetSystemMetrics(1)
 
 
-def run_scheduled_theme(dark):
-    # tam ekran oyun varken en fazla 2 saat bekle, sonra uygula
-    for _ in range(240):
-        try:
-            if not fullscreen_app_running():
+def run_scheduled_theme(dark, manual=False, wait_game=True):
+    """Acik/koyu gecisi: Windows modu + o moda ait duvar kagidi, parlaklik, imlec, vurgu rengi,
+    dokunmatik klavye, .theme dosyasi, gri tonlama ve kullanicinin betigi."""
+    if not manual and postponed(load_settings()):
+        return  # kullanici ertelemis
+    if wait_game:  # tam ekran oyun varken en fazla 2 saat bekle, sonra uygula
+        for _ in range(240):
+            try:
+                if not fullscreen_app_running():
+                    break
+            except Exception:
                 break
-        except Exception:
-            break
-        time.sleep(30)
-    set_dark_mode(dark)
+            time.sleep(30)
     s = load_settings()
+    key = "koyu" if dark else "acik"
+    theme_file = s.get("tema_dosyasi_" + key)
+    if theme_file and os.path.exists(theme_file):
+        try:
+            apply_theme_file(theme_file)
+        except Exception as e:
+            log_error(".theme: " + repr(e))
+    set_dark_mode(dark)
     s["gece_modu"] = bool(dark)
+    s["son_mod"] = "koyu" if dark else "acik"  # kendi uyguladigimiz mod (elle degisikligi anlamak icin)
     save_settings(s)
     if s.get("gece_kis"):
         try:
@@ -620,35 +632,345 @@ def run_scheduled_theme(dark):
             client.disconnect()
         except Exception as e:
             log_error("gece kismasi: " + repr(e))
-    name = s.get("duvar_koyu" if dark else "duvar_acik")
+    name = s.get("duvar_" + key)
     if name and os.path.exists(name):
         CUR_STYLE["v"] = s.get("yerlesim", "Doldur")
         set_wallpaper(name)
-    br = s.get("parlaklik_koyu" if dark else "parlaklik_acik")
+    br = s.get("parlaklik_" + key)
     if br is not None:
         try:
             set_brightness(int(br))
         except Exception:
             pass
+    for part in ("imlec", "vurgu", "klavye"):
+        snap = (s.get("yakala_" + key) or {}).get(part)
+        if snap:
+            try:
+                restore_snapshot(snap)
+                if part == "imlec":
+                    import ctypes
+                    ctypes.windll.user32.SystemParametersInfoW(0x57, 0, None, 0)  # SPI_SETCURSORS
+            except Exception as e:
+                log_error("{} geri yukleme: {}".format(part, repr(e)))
+    if any((s.get("yakala_" + key) or {}).get(p_) for p_ in ("vurgu", "klavye")):
+        _broadcast()
+    if s.get("gri_koyu"):
+        try:
+            set_grayscale(bool(dark))
+        except Exception as e:
+            log_error("gri tonlama: " + repr(e))
+    script = s.get("betik_" + key)
+    if script:
+        try:
+            run_user_script(script)
+        except Exception as e:
+            log_error("betik: " + repr(e))
+
+
+# ----------------------------------------------------------------------------
+# Auto Dark Mode'dan esinlenen ek ozellikler: erteleme, kisayol, pil, imlec, vurgu,
+# dokunmatik klavye, .theme dosyasi, gri tonlama, betik
+# ----------------------------------------------------------------------------
+SNAP_KEYS = {
+    "imlec": [r"Control Panel\Cursors"],
+    "vurgu": [K_ACCENT, K_DWM, K_PERS],
+    "klavye": [r"Software\Microsoft\TabletTip\1.7"],
+}
+SNAP_NAMES = {  # vurgu: sadece renkle ilgili degerler (acik/koyu mod degerlerine dokunma)
+    "vurgu": {"AccentPalette", "AccentColorMenu", "StartColorMenu", "AccentColor", "ColorizationColor",
+              "ColorizationAfterglow", "ColorPrevalence"},
+}
+
+
+def take_snapshot(part):
+    """Windows'taki su anki imleci / vurgu rengini / dokunmatik klavye temasini kaydet."""
+    import winreg
+    out = {}
+    for path in SNAP_KEYS[part]:
+        vals = {}
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, path) as k:
+                i = 0
+                while True:
+                    try:
+                        name, val, typ = winreg.EnumValue(k, i)
+                    except OSError:
+                        break
+                    i += 1
+                    if part in SNAP_NAMES and name not in SNAP_NAMES[part]:
+                        continue
+                    if typ == winreg.REG_BINARY:
+                        val = {"hex": bytes(val).hex()}
+                    elif typ not in (winreg.REG_SZ, winreg.REG_EXPAND_SZ, winreg.REG_DWORD, winreg.REG_QWORD):
+                        continue
+                    vals[name] = [typ, val]
+        except OSError:
+            continue
+        out[path] = vals
+    return out
+
+
+def restore_snapshot(snap):
+    import winreg
+    for path, vals in snap.items():
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, path) as k:
+            for name, (typ, val) in vals.items():
+                if isinstance(val, dict) and "hex" in val:
+                    val = bytes.fromhex(val["hex"])
+                winreg.SetValueEx(k, name, 0, typ, val)
+
+
+def apply_theme_file(path):
+    """Windows .theme dosyasini uygula (etkinlestirilmemis Windows'ta da calisir); acilan Ayarlar
+    penceresini kapat."""
+    os.startfile(path)
+    time.sleep(4)
+    subprocess.run(["taskkill", "/im", "SystemSettings.exe", "/f"], capture_output=True,
+                   creationflags=0x08000000)
+
+
+def set_grayscale(on):
+    """Windows'un gri tonlama renk filtresi. Windows ayari ancak Win+Ctrl+C kisayoluyla aninda
+    uyguladigi icin filtre ayarlanip kisayol gonderilir."""
+    import ctypes
+    import winreg
+    key = r"Software\Microsoft\ColorFiltering"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, key) as k:
+        winreg.SetValueEx(k, "FilterType", 0, winreg.REG_DWORD, 0)  # 0 = gri tonlama
+        winreg.SetValueEx(k, "HotkeyEnabled", 0, winreg.REG_DWORD, 1)
+    if bool(_reg_get(key, "Active", 0)) == bool(on):
+        return
+    ke = ctypes.windll.user32.keybd_event
+    VK_LWIN, VK_CTRL, VK_C, UP = 0x5B, 0x11, 0x43, 0x2
+    for vk in (VK_LWIN, VK_CTRL, VK_C):
+        ke(vk, 0, 0, 0)
+    for vk in (VK_C, VK_CTRL, VK_LWIN):
+        ke(vk, 0, UP, 0)
+
+
+def run_user_script(path):
+    """Gecis olunca kullanicinin sectigi betigi/programi penceresiz calistir."""
+    flags = 0x08000000
+    ext = os.path.splitext(path)[1].lower()
+    if ext == ".ps1":
+        subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
+                          "-File", path], creationflags=flags)
+    elif ext in (".bat", ".cmd"):
+        subprocess.Popen(["cmd", "/c", path], creationflags=flags)
+    else:
+        os.startfile(path)
+
+
+def on_battery():
+    import ctypes
+
+    class SPS(ctypes.Structure):
+        _fields_ = [("ac", ctypes.c_byte), ("flag", ctypes.c_byte), ("pct", ctypes.c_byte),
+                    ("saver", ctypes.c_byte), ("life", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+    st = SPS()
+    if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+        return False
+    no_battery = st.flag & 128 or st.flag == -1
+    return st.ac == 0 and not no_battery
+
+
+def switch_times(settings):
+    return (sun_times(settings=settings) if settings.get("oto_gunes", True)
+            else (settings.get("oto_acik", "07:30"), settings.get("oto_koyu", "17:30")))
+
+
+def next_switch_epoch(settings, now=None):
+    """Bir sonraki otomatik gecisin zamani (epoch saniye)."""
+    import datetime
+    now = now or datetime.datetime.now()
+    best = None
+    for add in (0, 1, 2):
+        day = (now + datetime.timedelta(days=add)).date()
+        for t in switch_times(settings):
+            hh, mm = (int(x) for x in t.split(":"))
+            cand = datetime.datetime.combine(day, datetime.time(hh, mm))
+            if cand > now and (best is None or cand < best):
+                best = cand
+    return best.timestamp() if best else time.time() + 12 * 3600
+
+
+def postponed(settings):
+    return float(settings.get("ertele_bitis", 0) or 0) > time.time()
+
+
+def postpone(settings, until=None):
+    """Otomatik gecisi ertele. until verilmezse bir sonraki gecise kadar (o gecis yapilir)."""
+    settings["ertele_bitis"] = until if until else next_switch_epoch(settings) - 30
+    save_settings(settings)
+
+
+def expected_dark(settings):
+    """Su an hangi mod olmali? Otomatik yonetim yoksa ya da ertelendiyse None."""
+    import datetime
+    if postponed(settings):
+        return None
+    want = None
+    if settings.get("oto_tema"):
+        la, da = switch_times(settings)
+        now = datetime.datetime.now().strftime("%H:%M")
+        want = not (la <= now < da)
+    if settings.get("pil_koyu"):
+        try:
+            if on_battery():
+                want = True
+        except Exception:
+            pass
+    return want
+
+
+def manual_switch(dark):
+    """Elle (pencereden ya da kisayolla) gecis: tum gecis ayarlari uygulanir, otomatik gecis
+    bir sonraki gecis saatine kadar beklenir (Auto Dark Mode da boyle davranir)."""
+    s = load_settings()
+    if s.get("oto_tema") or s.get("pil_koyu"):
+        postpone(s)
+    run_scheduled_theme(dark, manual=True, wait_game=False)
+
+
+def auto_tick(wait_game=False):
+    """Olmasi gereken modu uygula. Kullanici modu Windows ayarlarindan elle degistirdiyse onu
+    bir sonraki gecise kadar rahat birak."""
+    if sys.platform != "win32":
+        return
+    s = load_settings()
+    want = expected_dark(s)
+    if want is None:
+        return
+    cur_dark = not bool(_reg_get(K_PERS, "AppsUseLightTheme", 1))
+    if cur_dark == want:
+        return
+    last = s.get("son_mod")
+    if last is not None and (last == "koyu") != cur_dark:
+        s["son_mod"] = None  # erteleme bitince olmasi gereken mod uygulansin
+        postpone(s)  # bizim uyguladigimizdan farkli: kullanici elle degistirmis
+        return
+    try:
+        if fullscreen_app_running():
+            if not wait_game:
+                return  # oyun aciksa sonraki turda dene
+    except Exception:
+        pass
+    run_scheduled_theme(want, manual=True, wait_game=wait_game)
+
+
+HOTKEYS = ((1, 0x44, "tema"), (2, 0x45, "ertele"))  # Ctrl+Alt+D, Ctrl+Alt+E
+
+
+def hotkey_loop():
+    import ctypes
+    from ctypes import wintypes
+    user32 = ctypes.windll.user32
+    MOD = 0x0001 | 0x0002 | 0x4000  # Alt + Ctrl + tekrarlama yok
+    names = {}
+    for hid, vk, name in HOTKEYS:
+        if user32.RegisterHotKey(None, hid, MOD, vk):
+            names[hid] = name
+        else:
+            log_error("kisayol kaydedilemedi (baska program kullaniyor olabilir): " + name)
+    msg = wintypes.MSG()
+    while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+        if msg.message != 0x0312:  # WM_HOTKEY
+            continue
+        try:
+            name = names.get(msg.wParam)
+            if name == "tema":
+                manual_switch(bool(_reg_get(K_PERS, "AppsUseLightTheme", 1)))
+            elif name == "ertele":
+                s = load_settings()
+                if postponed(s):
+                    s["ertele_bitis"] = 0
+                    save_settings(s)
+                    auto_tick()
+                else:
+                    postpone(s)
+        except Exception as e:
+            log_error("kisayol: " + repr(e))
+
+
+def _quiet(fn):
+    try:
+        fn()
+    except Exception as e:
+        log_error("{}: {}".format(getattr(fn, "__name__", "?"), repr(e)))
+
+
+def resident_running():
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", 56745), timeout=0.5):
+            return True
+    except OSError:
+        return False
+
+
+def start_resident():
+    if sys.platform == "win32" and load_settings().get("arkaplan", True) and not resident_running():
+        subprocess.Popen(launch_cmd("--arkaplan"), creationflags=0x08000000 | 0x00000008)
+
+
+RELEASES_API = "https://api.github.com/repos/yusufyigitdev/rgb-tema-merkezi/releases/latest"
+
+
+def check_update():
+    """GitHub'da daha yeni surum varsa (surum, sayfa adresi) doner. Store surumunu Store gunceller."""
+    import json as _json
+    import urllib.request
+    req = urllib.request.Request(RELEASES_API, headers={"User-Agent": APP_NAME, "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=8) as r:
+        data = _json.loads(r.read().decode("utf-8"))
+    tag = str(data.get("tag_name", "")).lstrip("vV")
+
+    def num(v):
+        return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+    import re
+    if tag and num(tag) > num(VERSION):
+        return tag, data.get("html_url") or "https://github.com/yusufyigitdev/rgb-tema-merkezi/releases/latest"
+    return None
+
+
+def resident_lock():
+    import socket
+    sk = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sk.bind(("127.0.0.1", 56745))
+        sk.listen(1)
+        return sk
+    except OSError:
+        return None
+
+
+def run_resident():
+    """Arka planda kalan hafif yardimci: kisayollar, erteleme bitisi, pil durumu ve kacirilan
+    gecisler. Pencere yoktur; ayarlardan kapatilabilir."""
+    if sys.platform != "win32" or not load_settings().get("arkaplan", True):
+        return
+    lock = resident_lock()
+    if lock is None:
+        return  # zaten calisiyor
+    import threading
+    hk = load_settings().get("kisayollar", True)
+    if hk:
+        threading.Thread(target=hotkey_loop, daemon=True).start()
+    while True:
+        try:
+            st = load_settings()
+            if not st.get("arkaplan", True) or st.get("kisayollar", True) != hk:
+                return  # kapatildi ya da kisayol ayari degisti (pencere yeniden baslatir)
+            auto_tick()
+        except Exception as e:
+            log_error("arka plan: " + repr(e))
+        time.sleep(30)
 
 
 def catch_up_theme(settings):
-    """Bilgisayar acik/koyu gecis saatinde uykudaysa ya da kapaliysa Windows o gorevi kacirir.
-    Acilista ve uyanista saate bakip olmasi gereken modu uygula."""
-    if sys.platform != "win32" or not settings.get("oto_tema"):
-        return
-    import datetime
-    la, da = (sun_times(settings=settings) if settings.get("oto_gunes", True)
-              else (settings.get("oto_acik", "07:30"), settings.get("oto_koyu", "17:30")))
-    now = datetime.datetime.now().strftime("%H:%M")
-    dark = not (la <= now < da)
-    if bool(_reg_get(K_PERS, "AppsUseLightTheme", 1)) != (not dark):
-        try:
-            if fullscreen_app_running():
-                return  # oyun aciksa dokunma; zamanlanmis gorev ya da sonraki uyanis halleder
-        except Exception:
-            pass
-        run_scheduled_theme(dark)
+    """Bilgisayar gecis saatinde uykudaysa ya da kapaliysa Windows o gorevi kacirir.
+    Acilista ve uyanista olmasi gereken modu uygula."""
+    auto_tick()
 
 
 def gui_running():
@@ -1312,6 +1634,40 @@ def logo_pixels(n, accent, bg):
 # Tk'ye giden her "text" bu sözlükten çevrilir.
 # ----------------------------------------------------------------------------
 EN = {
+    "Ertele": "Postpone",
+    "1 saat": "1 hour",
+    "3 saat": "3 hours",
+    "Sonraki geçişe kadar": "Until next switch",
+    "Devam et": "Resume",
+    "ertelenmedi": "not postponed",
+    "Ertelendi.": "Postponed.",
+    "Otomatik geçiş devam ediyor.": "Automatic switching resumed.",
+    "Pil ile çalışırken koyu tema": "Dark theme on battery",
+    "dizüstü bilgisayarlar için; şarja takınca normale döner": "for laptops; returns to normal when plugged in",
+    "Şimdikini kaydet": "Save current",
+    "kaydedildi": "saved",
+    "Kaydedildi. Geçişte bu ayar geri getirilecek.": "Saved. It will be restored on switch.",
+    "Açık tema fare imleci": "Light theme mouse cursor",
+    "Koyu tema fare imleci": "Dark theme mouse cursor",
+    "Açık tema vurgu rengi": "Light theme accent color",
+    "Koyu tema vurgu rengi": "Dark theme accent color",
+    "Açık tema dokunmatik klavye": "Light theme touch keyboard",
+    "Koyu tema dokunmatik klavye": "Dark theme touch keyboard",
+    "Açık tema .theme dosyası": "Light theme .theme file",
+    "Koyu tema .theme dosyası": "Dark theme .theme file",
+    "Açık temada çalıştır": "Run on light theme",
+    "Koyu temada çalıştır": "Run on dark theme",
+    "Koyu temada ekranı gri tonlamaya al": "Grayscale screen in dark theme",
+    "gece göz yorgunluğu için siyah-beyaz ekran": "black-and-white screen to ease eye strain at night",
+    "Kısayollar ve arka plan": "Shortcuts and background",
+    "Hafif bir yardımcı arka planda çalışır: kısayollar, erteleme, pil durumu ve kaçırılan geçişler. Penceresi yoktur.":
+        "A light helper runs in the background: shortcuts, postpone, battery state and missed switches. It has no window.",
+    "Arka planda çalış": "Run in background",
+    "Kısayollar": "Shortcuts",
+    "Ctrl+Alt+D: açık/koyu değiştir": "Ctrl+Alt+D: toggle light/dark",
+    "Ctrl+Alt+E: ertele / devam et": "Ctrl+Alt+E: postpone / resume",
+    "Yeni sürüm var: {}. İndirme sayfasını açayım mı?": "A new version is available: {}. Open the download page?",
+
     "RGB Tema Merkezi": "RGB Theme Center", "RGB TEMA MERKEZİ": "RGB THEME CENTER",
     "ışık  ·  renk  ·  düzen": "light  ·  color  ·  harmony",
     "Işıklara bağlanılıyor…": "Connecting to your lights…", "Hazır": "Ready", "Hazır.": "Ready.",
@@ -1387,8 +1743,8 @@ EN = {
     "Şehir": "City", "Kendi saatlerim:  Açık": "My own times:  Light", "Saatleri kaydet": "Save times",
     "Otomatik tema kapalı": "Automatic theme off", "Saat SS:DD biçiminde olmalı (ör. 07:30)": "Use HH:MM format (e.g. 07:30)",
     "Geçişte değişenler": "What changes on switch",
-    "Otomatik geçişte o temaya ait duvar kâğıdı ve monitör parlaklığı da uygulanır.":
-        "On each switch, that mode's wallpaper and monitor brightness are applied too.",
+    "Geçişte o temaya ait ayarlar da uygulanır. “Şimdikini kaydet” için önce Windows'ta istediğin gibi ayarla, sonra kaydet.":
+        "That theme's settings are applied on switch too. For “Save current”, set it up in Windows first, then save.",
     "Açık tema duvar kâğıdı": "Light mode wallpaper", "Koyu tema duvar kâğıdı": "Dark mode wallpaper",
     "Açık tema parlaklığı": "Light mode brightness", "Koyu tema parlaklığı": "Dark mode brightness",
     "Seç…": "Choose…", "Temizle": "Clear", "değişmesin": "unchanged", "Şimdiki parlaklığı kullan": "Use current brightness",
@@ -1531,6 +1887,10 @@ def run_gui():
             ensure_wake_task()
         except Exception as e:
             log_error("uyanis gorevi: " + repr(e))
+        try:
+            start_resident()
+        except Exception as e:
+            log_error("arka plan baslatma: " + repr(e))
     threading.Thread(target=_wake_bg, daemon=True).start()
 
     try:  # net (bulanik olmayan) yazilar
@@ -2565,7 +2925,7 @@ def run_gui():
         jobs = []
         if win_var.get():
             jobs.append(("Windows renkleri", lambda: set_windows_accent(
-                acc_hex, taskbar=settings.get("renk_gorev", True), titlebars=settings.get("renk_baslik", True))))
+                acc_hex, dark=not (settings.get("oto_tema") or settings.get("pil_koyu")), taskbar=settings.get("renk_gorev", True), titlebars=settings.get("renk_baslik", True))))
         wp = wallpaper_path(name)
         if wall_var.get() and os.path.exists(wp):
             jobs.append(("duvar kâğıdı", lambda: set_wallpaper(wp)))
@@ -2784,7 +3144,7 @@ def run_gui():
     lbl(r, "Tema", width=16, anchor="w").pack(side="left")
     dm_var = tk.StringVar(value="acik" if _reg_get(K_PERS, "AppsUseLightTheme", 0) else "koyu")
     Segmented(r, [("koyu", "Koyu"), ("acik", "Açık")], dm_var,
-              lambda: run_bg(set_dark_mode, "Koyu tema" if dm_var.get() == "koyu"
+              lambda: run_bg(manual_switch, "Koyu tema" if dm_var.get() == "koyu"
                              else "Açık tema (vurgu rengi görev çubuğunda koyu temada görünür)",
                              dm_var.get() == "koyu")).pack(side="left")
     r = row(b, 10)
@@ -2947,7 +3307,43 @@ def run_gui():
         e2.config(state=stt)
     time_state()
 
-    c, b = card(p, "Geçişte değişenler", "Otomatik geçişte o temaya ait duvar kâğıdı ve monitör parlaklığı da uygulanır.")
+    r = row(b, 10)
+    lbl(r, "Ertele", width=16, anchor="w").pack(side="left")
+    pp_info = lbl(r, "", muted=True)
+
+    def pp_text():
+        import datetime
+        s_ = load_settings()
+        settings["ertele_bitis"] = s_.get("ertele_bitis", 0)
+        if postponed(s_):
+            t = datetime.datetime.fromtimestamp(float(s_["ertele_bitis"])).strftime("%H:%M")
+            pp_info.config(text="Otomatik geçiş {} saatine kadar ertelendi".format(t))
+        else:
+            pp_info.config(text="ertelenmedi")
+
+    def do_pp(hours):
+        s_ = load_settings()
+        if hours == 0:
+            s_["ertele_bitis"] = 0
+            save_settings(s_)
+            run_bg(auto_tick, "Otomatik geçiş devam ediyor.", after=lambda _r: pp_text())
+            return
+        postpone(s_, None if hours < 0 else time.time() + hours * 3600)
+        pp_text()
+        set_status("Ertelendi.")
+    for t_, h_ in (("1 saat", 1), ("3 saat", 3), ("Sonraki geçişe kadar", -1), ("Devam et", 0)):
+        Pill(r, t_, lambda h_=h_: do_pp(h_)).pack(side="left", padx=(0, px(6)))
+    pp_info.pack(side="left", padx=px(8))
+    pp_text()
+    bat_var = tk.BooleanVar(value=settings.get("pil_koyu", False))
+
+    def save_bat():
+        settings["pil_koyu"] = bat_var.get()
+        save_settings(settings)
+        set_status("Pil ile koyu tema: " + ("açık" if bat_var.get() else "kapalı"))
+    toggle_row(b, "Pil ile çalışırken koyu tema", bat_var, save_bat, "dizüstü bilgisayarlar için; şarja takınca normale döner")
+
+    c, b = card(p, "Geçişte değişenler", "Geçişte o temaya ait ayarlar da uygulanır. “Şimdikini kaydet” için önce Windows'ta istediğin gibi ayarla, sonra kaydet.")
     c.pack(fill="x", pady=(px(12), 0))
     info = {}
 
@@ -2992,6 +3388,85 @@ def run_gui():
         Pill(r, "Şimdiki parlaklığı kullan", lambda k=key: keep_br(k)).pack(side="left")
         info[key] = lbl(r, br_text(key), muted=True)
         info[key].pack(side="left", padx=px(10))
+
+    def snap_text(mode, part):
+        return "kaydedildi" if (settings.get("yakala_" + mode) or {}).get(part) else "değişmesin"
+
+    def snap_save(mode, part):
+        def job():
+            snap = take_snapshot(part)
+            d = settings.setdefault("yakala_" + mode, {})
+            d[part] = snap
+            save_settings(settings)
+        run_bg(job, "Kaydedildi. Geçişte bu ayar geri getirilecek.",
+               after=lambda _r: info[(mode, part)].config(text=snap_text(mode, part)))
+
+    def snap_clear(mode, part):
+        (settings.get("yakala_" + mode) or {}).pop(part, None)
+        save_settings(settings)
+        info[(mode, part)].config(text=snap_text(mode, part))
+
+    for part, title in (("imlec", "fare imleci"), ("vurgu", "vurgu rengi"), ("klavye", "dokunmatik klavye")):
+        for mode, mname in (("acik", "Açık tema"), ("koyu", "Koyu tema")):
+            r = row(b, 6)
+            lbl(r, "{} {}".format(mname, title), width=26, anchor="w").pack(side="left")
+            Pill(r, "Şimdikini kaydet", lambda m=mode, pt=part: snap_save(m, pt)).pack(side="left")
+            Pill(r, "Temizle", lambda m=mode, pt=part: snap_clear(m, pt)).pack(side="left", padx=px(6))
+            info[(mode, part)] = lbl(r, snap_text(mode, part), muted=True)
+            info[(mode, part)].pack(side="left", padx=px(10))
+
+    def file_for(key, title, types):
+        pth = filedialog.askopenfilename(title=T(title), filetypes=types)
+        if pth:
+            settings[key] = os.path.normpath(pth)
+            save_settings(settings)
+            info[key].config(text=wall_text(key))
+            set_status("Kaydedildi.")
+    for key, title, types in (
+            ("tema_dosyasi_acik", "Açık tema .theme dosyası", [("Windows teması", "*.theme")]),
+            ("tema_dosyasi_koyu", "Koyu tema .theme dosyası", [("Windows teması", "*.theme")]),
+            ("betik_acik", "Açık temada çalıştır", [("Betik / program", "*.bat *.cmd *.ps1 *.exe *.py *.pyw"), ("Tümü", "*.*")]),
+            ("betik_koyu", "Koyu temada çalıştır", [("Betik / program", "*.bat *.cmd *.ps1 *.exe *.py *.pyw"), ("Tümü", "*.*")])):
+        r = row(b, 6)
+        lbl(r, title, width=22, anchor="w").pack(side="left")
+        Pill(r, "Seç…", lambda k=key, t=title, ty=types: file_for(k, t, ty)).pack(side="left")
+        Pill(r, "Temizle", lambda k=key: clear_for(k)).pack(side="left", padx=px(6))
+        info[key] = lbl(r, wall_text(key), muted=True)
+        info[key].pack(side="left", padx=px(10))
+    gray_var = tk.BooleanVar(value=settings.get("gri_koyu", False))
+
+    def save_gray():
+        settings["gri_koyu"] = gray_var.get()
+        save_settings(settings)
+        set_status("Koyu temada gri tonlama: " + ("açık" if gray_var.get() else "kapalı"))
+    toggle_row(b, "Koyu temada ekranı gri tonlamaya al", gray_var, save_gray, "gece göz yorgunluğu için siyah-beyaz ekran")
+
+    c, b = card(p, "Kısayollar ve arka plan",
+                "Hafif bir yardımcı arka planda çalışır: kısayollar, erteleme, pil durumu ve kaçırılan geçişler. Penceresi yoktur.")
+    c.pack(fill="x", pady=(px(12), 0))
+    bg_var = tk.BooleanVar(value=settings.get("arkaplan", True))
+    hk_var = tk.BooleanVar(value=settings.get("kisayollar", True))
+
+    def restart_resident_later():
+        def job():
+            time.sleep(32)  # eski yardimci 30 sn icinde kapanir
+            start_resident()
+        threading.Thread(target=lambda: _quiet(job), daemon=True).start()
+
+    def save_bg():
+        settings["arkaplan"] = bg_var.get()
+        save_settings(settings)
+        if bg_var.get():
+            start_resident()
+        set_status("Arka plan yardımcısı: " + ("açık" if bg_var.get() else "kapalı"))
+
+    def save_hk():
+        settings["kisayollar"] = hk_var.get()
+        save_settings(settings)
+        restart_resident_later()
+        set_status("Kısayollar: " + ("açık" if hk_var.get() else "kapalı") + " (yarım dakika içinde geçerli olur)")
+    toggle_row(b, "Arka planda çalış", bg_var, save_bg)
+    toggle_row(b, "Kısayollar", hk_var, save_hk, "Ctrl+Alt+D: açık/koyu değiştir   ·   Ctrl+Alt+E: ertele / devam et")
 
     c, b = card(p, "Windows açılışı")
     c.pack(fill="x", pady=(px(12), 0))
@@ -3262,6 +3737,23 @@ def run_gui():
                 set_auto_theme(True, la, da)
         threading.Thread(target=lambda: _safe(refresh_registrations), daemon=True).start()
 
+    def update_check():
+        if PACKAGED:
+            return
+        res = check_update()
+        if not res or settings.get("guncelleme_sorulan") == res[0]:
+            return
+
+        def ask():
+            settings["guncelleme_sorulan"] = res[0]
+            save_settings(settings)
+            if messagebox.askyesno(T("RGB Tema Merkezi"),
+                                   T("Yeni sürüm var: {}. İndirme sayfasını açayım mı?").format(res[0])):
+                import webbrowser
+                webbrowser.open(res[1])
+        root.after(4000, ask)
+    threading.Thread(target=lambda: _safe(update_check), daemon=True).start()
+
     build_cards()
     build_tabs()
     update_header()
@@ -3476,7 +3968,14 @@ if __name__ == "__main__":
             run_headless(wake=True)
         except Exception as e:
             log_error("uyanis: " + repr(e))
+    elif "--arkaplan" in sys.argv:
+        try:
+            run_resident()
+        except Exception as e:
+            log_error("arka plan: " + repr(e))
     elif "--uygula" in sys.argv:
+        import threading
+        threading.Thread(target=lambda: _quiet(run_resident), daemon=False).start()
         try:
             run_headless()
         except Exception as e:
