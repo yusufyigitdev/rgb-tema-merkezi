@@ -138,6 +138,23 @@ canlı önizlemesini gösterir. Tasarım dili mevcut Fluent; animasyonlar 150-25
 - Yön ve yedi hedef: onaylandı.
 - Test sürümlerinin GitHub'da "ön sürüm" olarak paylaşılması: onaylandı ("tüm imkanlar sağlanacak").
 
+## Yapıcı incelemesinden sonra verilen kararlar (bizim kararlarımız, değiştirilebilir)
+1. **Canlı modlarda kanal:** saniyede çok kare gerektiren modlar (Ekran, Ses, Oyun efektleri, Nefes, Döngü)
+   yalnızca OpenRGB ile gider; üretici köprüleri o sırada duraklatılır (iki yazıcı kırpışma yapar). Sabit renk
+   ve Gün boyu renk her iki yoldan gider (1.8.2 davranışı). Köprüye kare başına yol eklenmez.
+2. **"İşlemci < %2" ölçüsü:** uygulamanın kendi süreci (motor + yakalama), 30 kare/sn, Yusuf'un 5600X'inde
+   Görev Yöneticisi ölçüsü. OpenRGB ve üretici servisleri hariç. CI'da gerçek ekran yok: CI kapısı sentetik
+   karelerle motor kare süresi (< 4 ms ortalama) ölçer; gerçek %2 kontrolü her aşamada Yusuf'un bilgisayarında.
+3. **Katmanlar:** aynı anda tek bir *temel kaynak* (Sabit, Nefes, Döngü, Ekran, Ses); Ekran ile Ses birbirini
+   dışlar. Üstüne *olay katmanı* (CS2 olayları) kısa efekt bindirir. Oyuna atanmış tema, oyun açıkken temel
+   kaynağın rengini değiştirir. Gün boyu renk yalnızca Sabit kaynağın tonunu kaydırır. Otomatik açık/koyu tema
+   etkilenmez.
+4. **Pencere kapalıyken:** seçili canlı mod arka plan yardımcısında da çalışır (film izlerken pencere açık
+   olmaz). Yakalama modülleri yalnızca o mod açıkken yüklenir; Sabit modda yardımcı bugünkü kadar hafif kalır.
+5. **Store sürümü:** aynı özellikler (otomatik güncelleme hariç; onu Store yapar). CS2 cfg dosyası kullanıcı
+   onayıyla yazılır; tam güvenli masaüstü uygulaması (runFullTrust) olduğu için mümkün; her aşamada MSIX de
+   test edilir.
+
 ## Yapıcıya bırakılanlar (bizim kararlarımız, değiştirilebilir)
 - Ekran yakalama kütüphanesi (dxcam ya da doğrudan d3d11 ctypes); numpy kullanımı.
 - Cihaz yerleşimi varsayılanları ve yumuşatma katsayıları.
