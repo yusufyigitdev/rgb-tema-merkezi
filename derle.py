@@ -118,10 +118,37 @@ def make_installer(v):
     print("Kurulum dosyasi dist/ klasorunde.")
 
 
+def add_openrgb():
+    """openrgb_dagitim/ klasorune indirilmis OpenRGB'yi (GPL-2.0) programin yanina koy.
+    Boylece kullanici OpenRGB'yi ayrica indirip kurmak zorunda kalmaz."""
+    src_root = os.path.join(ROOT, "openrgb_dagitim")
+    exe_dir = None
+    for dirpath, _dirs, files in os.walk(src_root):
+        if "OpenRGB.exe" in files:
+            exe_dir = dirpath
+            break
+    if not exe_dir:
+        print("openrgb_dagitim/ icinde OpenRGB.exe yok; OpenRGB eklenmedi.")
+        return
+    dst = os.path.join(ROOT, "dist", NAME, "OpenRGB")
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(exe_dir, dst)
+    with open(os.path.join(dst, "KAYNAK_VE_LISANS.txt"), "w", encoding="utf-8") as f:
+        f.write("OpenRGB 1.1 - GPL-2.0 lisansi ile dagitilir, degistirilmemistir.\n"
+                "Kaynak kodu: https://codeberg.org/OpenRGB/OpenRGB/src/tag/release_1.1\n"
+                "Lisans metni: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\n")
+    araclar = os.path.join(ROOT, "dist", NAME, "araclar")
+    os.makedirs(araclar, exist_ok=True)
+    shutil.copyfile(os.path.join(ROOT, "araclar", "yonetici_kur.cmd"),
+                    os.path.join(araclar, "yonetici_kur.cmd"))
+    print("OpenRGB eklendi:", exe_dir)
+
+
 if __name__ == "__main__":
     v = version()
     ensure_pyinstaller()
     build()
+    add_openrgb()
     make_zip(v)
     if os.name == "nt":
         make_installer(v)

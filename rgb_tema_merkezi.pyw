@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.1.3"
+VERSION = "1.2.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -740,14 +740,80 @@ def save_settings(data):
 # ----------------------------------------------------------------------------
 # OpenRGB baglantisi
 # ----------------------------------------------------------------------------
+BUNDLED_OPENRGB = os.path.join(APP_DIR, "OpenRGB", "OpenRGB.exe")
+OPENRGB_TASK = "RGBTema_OpenRGB"  # kurulumda (istenirse) yonetici yetkisiyle olusturulan gorev
+_openrgb_started = {"v": False}
+
+
+def _port_open(timeout=0.5):
+    import socket
+    try:
+        with socket.create_connection((HOST, PORT), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _openrgb_process_running():
+    try:
+        r = subprocess.run(["tasklist", "/fi", "imagename eq OpenRGB.exe", "/fo", "csv", "/nh"],
+                           capture_output=True, text=True, creationflags=0x08000000)
+        return "openrgb.exe" in r.stdout.lower()
+    except Exception:
+        return False
+
+
+def _system_openrgb_installed():
+    for env in ("ProgramFiles", "ProgramFiles(x86)"):
+        base = os.environ.get(env)
+        if base and os.path.exists(os.path.join(base, "OpenRGB", "OpenRGB.exe")):
+            return True
+    return False
+
+
+def ensure_openrgb(wait_s=20):
+    """Programla gelen OpenRGB'yi arka planda (penceresiz) baslat. Kullanici OpenRGB'yi ayrica
+    kurmus ve kendisi calistiriyorsa ona dokunma. Her surecte en fazla bir kez dener."""
+    if _port_open():
+        return True
+    if sys.platform != "win32" or _openrgb_started["v"] or not os.path.exists(BUNDLED_OPENRGB):
+        return False
+    if _openrgb_process_running() or _system_openrgb_installed():
+        return False  # kullanicinin kendi OpenRGB'si; sunucusu acilinca baglaniriz
+    _openrgb_started["v"] = True
+    flags = 0x08000000
+    started = False
+    if not PACKAGED:  # yonetici gorevi varsa onu kullan (anakart/RAM gibi SMBus cihazlari icin)
+        r = subprocess.run(["schtasks", "/run", "/tn", OPENRGB_TASK], capture_output=True,
+                           creationflags=flags)
+        started = r.returncode == 0
+    if not started:
+        try:
+            subprocess.Popen([BUNDLED_OPENRGB, "--server", "--server-host", "127.0.0.1"],
+                             cwd=os.path.dirname(BUNDLED_OPENRGB),
+                             creationflags=flags | 0x00000008,  # penceresiz, bagimsiz
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception as e:
+            log_error("OpenRGB baslatma: " + repr(e))
+            return False
+    for _ in range(int(wait_s * 2)):
+        if _port_open():
+            time.sleep(2)  # cihaz taramasini bitirsin
+            return True
+        time.sleep(0.5)
+    return _port_open()
+
+
 def connect(retries=1, wait=2.0):
     from openrgb import OpenRGBClient
     last = None
-    for _ in range(max(1, retries)):
+    for i in range(max(1, retries)):
         try:
             return OpenRGBClient(HOST, PORT, APP_NAME)
         except Exception as e:  # baglanti reddedildi vb.
             last = e
+            if i == 0 and ensure_openrgb():
+                continue
             time.sleep(wait)
     raise ConnectionError(
         "OpenRGB'ye baglanilamadi. OpenRGB acik mi? Settings > SDK Server "
@@ -3387,7 +3453,14 @@ if __name__ == "__main__":
     if os.path.basename(sys.executable).lower().startswith("rgbtemabaslangic"):
         sys.argv.append("--uygula")  # Store paketinin acilis gorevi bu adla calisir
     if "--kaldir" in sys.argv:  # kaldirici calistirir: acilis kaydini ve zamanlanmis gorevleri temizle
-        for fn in (lambda: set_startup(False), lambda: set_auto_theme(False), lambda: set_wake_task(False)):
+        for fn in (lambda: set_startup(False), lambda: set_auto_theme(False), lambda: set_wake_task(False),
+                   lambda: subprocess.run(["schtasks", "/delete", "/tn", OPENRGB_TASK, "/f"],
+                                          creationflags=0x08000000, capture_output=True),
+                   lambda: subprocess.run(  # programla gelen OpenRGB'yi kapat ki dosyalari silinebilsin
+                       ["powershell", "-NoProfile", "-Command",
+                        "Get-Process OpenRGB -ErrorAction SilentlyContinue | Where-Object "
+                        "{ $_.Path -like '" + os.path.dirname(BUNDLED_OPENRGB) + "*' } | Stop-Process -Force"],
+                       creationflags=0x08000000, capture_output=True)):
             try:
                 fn()
             except Exception:

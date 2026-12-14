@@ -34,6 +34,7 @@ Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
 
 [Tasks]
 Name: "masaustu"; Description: "Masaüstüne kısayol oluştur"; GroupDescription: "Kısayollar:"
+Name: "surucu"; Description: "Anakart, RAM ve fan ışıkları için PawnIO sürücüsünü kur (Windows bir kez onay ister, internetten indirilir)"; GroupDescription: "Işıklar:"
 
 [Files]
 Source: "dist\{#Ad}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -43,8 +44,39 @@ Name: "{group}\{#Ad}"; Filename: "{app}\{#Exe}"
 Name: "{autodesktop}\{#Ad}"; Filename: "{app}\{#Exe}"; Tasks: masaustu
 
 [Run]
+Filename: "{app}\araclar\yonetici_kur.cmd"; Parameters: """{tmp}\PawnIO_setup.exe"""; Verb: runas; Flags: shellexec runhidden waituntilterminated skipifdoesntexist; StatusMsg: "Işık sürücüsü kuruluyor..."; Tasks: surucu
 Filename: "{app}\{#Exe}"; Description: "{#Ad}'ni şimdi aç"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 ; Windows acilis kaydini ve zamanlanmis gorevleri temizler (ayarlar silinmez)
 Filename: "{app}\{#Exe}"; Parameters: "--kaldir"; Flags: runhidden waituntilterminated; RunOnceId: "Temizlik"
+
+[Code]
+var
+  DownloadPage: TDownloadWizardPage;
+
+procedure InitializeWizard;
+begin
+  DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), nil);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpReady) and WizardIsTaskSelected('surucu') then
+  begin
+    DownloadPage.Clear;
+    { PawnIO resmi sayfasindan indirilir; indirilemezse kurulum surucusuz devam eder }
+    DownloadPage.Add('https://github.com/namazso/PawnIO.Setup/releases/latest/download/PawnIO_setup.exe', 'PawnIO_setup.exe', '');
+    DownloadPage.Show;
+    try
+      try
+        DownloadPage.Download;
+      except
+        Log('PawnIO indirilemedi: ' + GetExceptionMessage);
+      end;
+    finally
+      DownloadPage.Hide;
+    end;
+  end;
+end;

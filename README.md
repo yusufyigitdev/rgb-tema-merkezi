@@ -31,16 +31,16 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 
 ## Kurulum
 
-1. **OpenRGB'yi kur:** <https://openrgb.org/releases.html>
-   Anakart ve bellek ışıkları için OpenRGB'nin istediği **PawnIO** sürücüsünü de kur.
-2. OpenRGB'de **Settings → SDK Server → Start Server**'a bas. (OpenRGB'yi Windows ile başlatmak için *Start at login* ve *Start minimized* seçeneklerini aç.)
-3. [Sürümler](../../releases) sayfasından **RGB-Tema-Merkezi-…-kurulum.exe** dosyasını indirip çalıştır.
-   Kurulumsuz kullanmak istersen **…-tasinabilir.zip** dosyasını bir klasöre aç ve `RGB Tema Merkezi.exe`'yi çalıştır.
+1. [Sürümler](../../releases) sayfasından **RGB-Tema-Merkezi-…-kurulum.exe** dosyasını indirip çalıştır. Hepsi bu.
+   - **OpenRGB programla birlikte gelir**, ayrıca indirmen gerekmez; program onu arka planda kendisi başlatır.
+   - Kurulumdaki **"PawnIO sürücüsünü kur"** kutusu anakart, RAM ve fan ışıkları içindir. Windows bir kez onay ister.
+   - Kurulumsuz kullanmak istersen **…-tasinabilir.zip** dosyasını bir klasöre aç ve `RGB Tema Merkezi.exe`'yi çalıştır.
+   - OpenRGB'yi zaten kendin kurup kullanıyorsan program seninkine bağlanır, kendi kopyasını başlatmaz.
 
 > Program yönetici izni istemez. Ayarların `%APPDATA%\RGB Tema Merkezi` klasöründe saklanır.
 > Windows SmartScreen "tanınmayan uygulama" uyarısı verirse: **Ek bilgi → Yine de çalıştır**. (Program imzalı değil; kaynak kodu bu depoda.)
 
-OpenRGB kurulu değilse program yine açılır: Windows görünümü özellikleri çalışır, OpenRGB açıldığında ışıklara kendiliğinden bağlanır.
+Işıklara bağlanamazsa program yine açılır: Windows görünümü özellikleri çalışır, ışıklar bulunduğunda kendiliğinden bağlanır.
 
 ## İlk ayar: renkleri eşitleme
 

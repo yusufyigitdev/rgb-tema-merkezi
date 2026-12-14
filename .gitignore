@@ -6,3 +6,4 @@ dist/
 *.log
 rgb_tema_ayarlar.json
 windows_yedek.json
+openrgb_dagitim/

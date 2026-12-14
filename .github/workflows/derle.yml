@@ -13,6 +13,7 @@ on:
       - "temalar/**"
       - "rgb_tema_merkezi.ico"
       - "store/**"
+      - "araclar/**"
       - ".github/workflows/derle.yml"
   workflow_dispatch:
 
@@ -41,6 +42,14 @@ jobs:
           python -m pip install --upgrade pip pyinstaller
           choco install innosetup -y --no-progress
 
+      - name: OpenRGB'yi indir (programla birlikte dağıtılır, GPL-2.0)
+        shell: pwsh
+        run: |
+          $url = "https://codeberg.org/OpenRGB/OpenRGB/releases/download/release_1.1/OpenRGB_1.1_Windows_64_8e16de2.zip"
+          Invoke-WebRequest -Uri $url -OutFile openrgb.zip
+          Expand-Archive openrgb.zip -DestinationPath openrgb_dagitim -Force
+          Get-ChildItem -Recurse openrgb_dagitim -Filter OpenRGB.exe | Select-Object FullName
+
       - name: Derle
         run: python derle.py
 
@@ -62,7 +71,7 @@ jobs:
           body: |
             **İndir:** kurmak için `RGB-Tema-Merkezi-${{ steps.surum.outputs.surum }}-kurulum.exe`, kurulumsuz kullanmak için `…-tasinabilir.zip`.
 
-            Işıklar için önce [OpenRGB](https://openrgb.org/releases.html) kurulu olmalı (Settings → SDK Server → Start Server). Ayrıntılar README'de.
+            OpenRGB programla birlikte gelir, ayrıca kurmana gerek yok. Kurulumdaki "PawnIO sürücüsünü kur" kutusu anakart, RAM ve fan ışıkları içindir.
           files: |
             dist/*.zip
             dist/*kurulum.exe

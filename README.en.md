@@ -28,9 +28,10 @@ One app for the lights, Windows Settings for the accent color, something else fo
 
 ## Install
 
-1. **Install OpenRGB:** <https://openrgb.org/releases.html> (also install the **PawnIO** driver it asks for, for motherboard and RAM lighting).
-2. In OpenRGB: **Settings → SDK Server → Start Server** (turn on *Start at login* and *Start minimized*).
-3. Download **RGB-Tema-Merkezi-…-kurulum.exe** (installer) or **…-tasinabilir.zip** (portable) from [Releases](../../releases).
+1. Download **RGB-Tema-Merkezi-…-kurulum.exe** (installer) or **…-tasinabilir.zip** (portable) from [Releases](../../releases) and run it. That's it.
+   - **OpenRGB is included**; the app starts it in the background by itself.
+   - The installer's **PawnIO driver** option enables motherboard, RAM and fan lighting (Windows asks once).
+   - If you already run your own OpenRGB, the app connects to it instead.
 
 > No admin rights needed. Settings live in `%APPDATA%\RGB Tema Merkezi`.
 > If Windows SmartScreen warns about an unrecognized app: **More info → Run anyway**.
