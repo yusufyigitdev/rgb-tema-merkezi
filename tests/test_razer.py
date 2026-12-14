@@ -81,7 +81,7 @@ def test_kopru_oturum_acar_renk_gonderir_ve_kapatir(app, chroma):
 def test_kopru_oturumu_canli_tutar(app, chroma):
     b = app.ChromaBridge()
     b.set_color((1, 2, 3))
-    assert wait_for(lambda: any(c[1].endswith("/heartbeat") for c in chroma), t=10)
+    assert wait_for(lambda: any(c[1].endswith("/heartbeat") for c in chroma), t=25)
     b.close()
 
 

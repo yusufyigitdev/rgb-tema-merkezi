@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.6.2"
+VERSION = "1.6.3"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1536,6 +1536,8 @@ class ChromaBridge:
         self.last_try = 0.0
         self.last_beat = 0.0
         self.last_err = 0.0
+        self.opened = 0.0
+        self.last_send = 0.0
         threading.Thread(target=self._run, daemon=True, name="chroma").start()
         import atexit
         atexit.register(self.close)
@@ -1551,7 +1553,7 @@ class ChromaBridge:
             self.paused = bool(flag)
         self.event.set()
 
-    def _req(self, method, url, body=None, timeout=2.0):
+    def _req(self, method, url, body=None, timeout=6.0):
         import urllib.request
         import urllib.parse
         data = json.dumps(body).encode("utf-8") if body is not None else None
@@ -1579,7 +1581,10 @@ class ChromaBridge:
             raise RuntimeError("Chroma SDK oturum acmadi: {}".format(res))
         self.uri = uri.rstrip("/")
         self.sent = None
-        time.sleep(1.0)  # Synapse oturumu hazirlarken gelen ilk renkleri yok sayiyor
+        # Synapse yeni oturumu hazirlarken cihazi bir an karartiyor ve o sirada gelen rengi yok
+        # sayiyor (klavye kapali kaliyordu). Biraz bekle, ilk saniyelerde rengi birkac kez gonder.
+        time.sleep(2.0)
+        self.opened = time.time()
         self.last_beat = time.time()
 
     def _close_session(self):
@@ -1598,9 +1603,17 @@ class ChromaBridge:
 
     def _send(self, rgb):
         body = {"effect": "CHROMA_STATIC", "param": {"color": chroma_color(rgb)}}
+        ok, last = 0, None
         for d in CHROMA_DEVICES:
-            self._req("PUT", "{}/{}".format(self.uri, d), body)
+            try:
+                self._req("PUT", "{}/{}".format(self.uri, d), body)
+                ok += 1
+            except Exception as e:  # bir cihaz turu yanit vermezse digerlerini birakma
+                last = e
+        if not ok:
+            raise last
         self.sent = rgb
+        self.last_send = time.time()
         self.last_beat = time.time()
 
     def _run(self):
@@ -1624,8 +1637,9 @@ class ChromaBridge:
                     self._open()
                     with self.lock:
                         want = self.want
-                if want != self.sent:
-                    self._send(want)
+                now = time.time()
+                if (want != self.sent or now - self.opened < 8 or now - self.last_send > 30):
+                    self._send(want)  # yeni renk; oturumun ilk saniyeleri; ya da ara ara tazele
                 elif time.time() - self.last_beat > 5:
                     self._req("PUT", self.uri + "/heartbeat")
                     self.last_beat = time.time()
