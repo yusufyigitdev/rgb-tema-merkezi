@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.4.3"
+VERSION = "1.4.4"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -4127,6 +4127,7 @@ def run_headless(wake=False):
     waits = (0, 5, 10, 15, 20, 30, 45, 60, 90)
     elapsed = 0
     seen = set()
+    prepared = set()
     for i, wait_s in enumerate(waits):
         time.sleep(wait_s)
         elapsed += wait_s
@@ -4135,7 +4136,13 @@ def run_headless(wake=False):
         try:
             client = connect(retries=15 if i == 0 else 2, wait=4.0 if i == 0 else 3.0)
             settings = load_settings()
-            results = apply_all(client, settings, prepare=True)
+            # Modu (Direct) yalnizca ilk kez gorulen cihazlarda ayarla: her denemede mod degistirmek
+            # anakarti bir an kendi kayitli rengine dondurup isiklari kirptiriyordu.
+            for d in client.devices:
+                if d.name not in prepared:
+                    prepare_device(d)
+                    prepared.add(d.name)
+            results = apply_all(client, settings)
             seen = {d.name for d in client.devices}
             if known <= seen and elapsed >= 20:
                 try:  # renk oturdu: bir sonraki acilis icin cihaz hafizasina da yaz
