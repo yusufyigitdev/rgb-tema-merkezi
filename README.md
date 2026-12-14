@@ -29,6 +29,7 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 - Uykudan uyanınca ışıkları ve doğru modu yeniden uygular; yeni sürüm çıkınca haber verir
 - Koyu/açık tema, şeffaflık, görev çubuğu hizası, duvar kâğıdı yerleşimi, monitör parlaklığı (DDC/CI)
 - Windows açılışında ışıkları pencere açmadan uygular
+- **Razer Synapse ile birlikte çalışır:** Synapse kuruluysa Razer cihazlarının rengi Synapse'in resmi Chroma kanalından gönderilir; makroların ve tuş ayarların yerinde kalır. Diğer üretici programları için uyarı gösterir, istersen "kalsın" diyebilirsin
 - Windows ayarlarını değiştirmeden önce yedek alır; tek tıkla eski haline döner
 
 ![Işık efektleri](ekran_goruntuleri/efekt.png)

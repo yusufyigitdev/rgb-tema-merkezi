@@ -105,6 +105,18 @@ EN_EXTRA = {
     "bu program ışıkları kendi rengine çeviriyor; renkler açılışta ve arada eski haline dönebilir. Kaldırmanı öneririm.":
         "it switches the lights to its own colors, so colors may revert at startup or randomly. I recommend uninstalling it.",
     "Uygulamaları aç": "Open apps",
+    "Kalsın, bir daha gösterme": "Keep it, don't show again",
+    "bu program ışıkları kendi rengine çeviriyor; renkler arada eski haline dönebilir. Bu programın başka özelliklerini (makro, tuş, DPI) kullanıyorsan kalabilir; kullanmıyorsan kaldırabilirsin.":
+        "this app switches the lights to its own colors; they may sometimes revert. If you use its other features (macros, keys, DPI) keep it; otherwise you can uninstall it.",
+    "Üretici uygulamaları": "Manufacturer apps",
+    "Razer Synapse ile birlikte çalış": "Work together with Razer Synapse",
+    "Synapse açıkken Razer cihazlarının rengi Synapse'in resmi kanalından (Chroma) gönderilir; Synapse'in makro ve diğer ayarları yerinde kalır.":
+        "While Synapse is running, Razer devices get their color through Synapse's official channel (Chroma); its macros and other settings stay as they are.",
+    "Synapse ile birlikte çalışılıyor": "Working together with Synapse",
+    "Synapse bulunamadı; Razer cihazları OpenRGB ile yönetiliyor": "Synapse not found; Razer devices are controlled through OpenRGB",
+    "Gösterilmeyen uyarıları geri getir": "Bring back hidden warnings",
+    "Geri getir": "Restore",
+    "Uyarılar geri getirildi.": "Warnings restored.",
     "Yerleşim": "Fit", "Dil": "Language", "Ertele": "Postpone", "Devam et": "Resume", "Şehir": "City",
 }
 
@@ -1500,9 +1512,43 @@ class MainWindow(FluentWindow):
         g.addSettingCard(card_with(FIF.SYNC, T("Tema değişince açılış rengini de güncelle"),
                                    T("Kapalıyken kart hafızasına yalnızca düğmeye bastığında yazılır."),
                                    [switch(self.settings.get("donanima_yaz"), auto_save, self.m)]))
+        g2 = pg.section(T("Üretici uygulamaları"))
+
+        def coop(v):
+            with self.engine.lock:
+                self.settings["uyumlu_mod"] = bool(v)
+            self.save()
+            self.m._chroma_cache["t"] = 0.0
+            self.engine.request()
+            QTimer.singleShot(400, self.refresh_coop)
+        self.coop_status = CaptionLabel("")
+        g2.addSettingCard(card_with(FIF.LINK, T("Razer Synapse ile birlikte çalış"),
+                                    T("Synapse açıkken Razer cihazlarının rengi Synapse'in resmi kanalından (Chroma) gönderilir; Synapse'in makro ve diğer ayarları yerinde kalır."),
+                                    [self.coop_status, switch(self.settings.get("uyumlu_mod", True), coop, self.m)]))
+
+        def restore():
+            with self.engine.lock:
+                self.settings["cakisma_yoksay"] = []
+            self.save()
+            self.toast("Uyarılar geri getirildi.")
+            self.check_conflicts()
+        rb = PushButton(T("Geri getir"))
+        rb.clicked.connect(restore)
+        g2.addSettingCard(card_with(FIF.HISTORY, T("Gösterilmeyen uyarıları geri getir"), None, [rb]))
+        QTimer.singleShot(1500, self.refresh_coop)
         self.dev_page = pg
         self.build_device_tabs()
         return pg
+
+    def refresh_coop(self):
+        T, m = self.T, self.m
+
+        def work():
+            on = bool(self.settings.get("uyumlu_mod", True)) and m.chroma_available()
+            txt = T("Synapse ile birlikte çalışılıyor") if on else (
+                T("Synapse bulunamadı; Razer cihazları OpenRGB ile yönetiliyor") if self.settings.get("uyumlu_mod", True) else "")
+            self.bridge.call.emit(lambda: self.coop_status.setText(txt))
+        threading.Thread(target=work, daemon=True).start()
 
     def empty_devices(self):
         T, m = self.T, self.m
@@ -1727,7 +1773,7 @@ class MainWindow(FluentWindow):
     def check_conflicts(self):
         """Isiklarla kavga eden uretici programlari calisiyorsa kalici bir uyari goster."""
         def work():
-            names = self.m.find_conflicts()
+            names = self.m.find_conflicts(self.settings)
             if names:
                 self.bridge.call.emit(lambda: self.show_conflicts(names))
         threading.Thread(target=work, daemon=True).start()
@@ -1736,8 +1782,18 @@ class MainWindow(FluentWindow):
         T = self.T
         bar = InfoBar.warning(
             title=T("Işıklarla çakışan program çalışıyor"),
-            content=", ".join(names) + " — " + T("bu program ışıkları kendi rengine çeviriyor; renkler açılışta ve arada eski haline dönebilir. Kaldırmanı öneririm."),
+            content=", ".join(names) + " — " + T("bu program ışıkları kendi rengine çeviriyor; renkler arada eski haline dönebilir. Bu programın başka özelliklerini (makro, tuş, DPI) kullanıyorsan kalabilir; kullanmıyorsan kaldırabilirsin."),
             orient=Qt.Vertical, isClosable=True, position=InfoBarPosition.TOP, duration=-1, parent=self)
+
+        def keep():
+            with self.engine.lock:
+                ign = list(self.settings.get("cakisma_yoksay") or [])
+                self.settings["cakisma_yoksay"] = sorted(set(ign) | set(names))
+            self.save()
+            bar.close()
+        k = PushButton(T("Kalsın, bir daha gösterme"))
+        k.clicked.connect(keep)
+        bar.addWidget(k)
         btn = PushButton(T("Uygulamaları aç"))
         btn.clicked.connect(lambda: os.startfile("ms-settings:appsfeatures"))
         bar.addWidget(btn)

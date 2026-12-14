@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.5.1"
+VERSION = "1.6.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -950,6 +950,8 @@ def run_resident():
     hk = load_settings().get("kisayollar", True)
     if hk:
         threading.Thread(target=hotkey_loop, daemon=True).start()
+    if load_settings().get("uyumlu_mod", True):
+        threading.Thread(target=chroma_hold_loop, args=(start_chroma(),), daemon=True).start()
     while True:
         try:
             st = load_settings()
@@ -1264,6 +1266,8 @@ def connect(retries=1, wait=2.0):
 
 def prepare_device(dev):
     """Cihazi tek renk verilebilecek moda al (Direct > Static > Custom)."""
+    if is_razer(getattr(dev, "name", "")) and chroma_on():
+        return None  # Synapse yonetiyor: moduna dokunma
     names = [m.name.lower() for m in dev.modes]
     for wanted in ("direct", "static", "custom"):
         if wanted in names:
@@ -1281,9 +1285,10 @@ MODE_FLAG_MANUAL_SAVE = 1 << 8  # OpenRGB: bu mod cihazin kendi hafizasina kayde
 
 # Isiklari kendi bildigi renge ceviren uretici programlari: calisirlarsa renkler acilista ve arada
 # eski haline doner (MSI Mystic Light bu bilgisayarda bunu yapiyordu).
+CHROMA_CONFLICT = "Razer Synapse / Chroma"
 CONFLICTS = (
     ("MSI Center (Mystic Light)", ("ledkeeper2.exe", "mystic_light_service.exe", "lightkeeperservice.exe")),
-    ("Razer Synapse / Chroma", ("razerappengine.exe", "rzchromasdkservice.exe", "razer synapse 3.exe")),
+    (CHROMA_CONFLICT, ("razerappengine.exe", "rzchromasdkservice.exe", "razer synapse 3.exe")),
     ("ASUS Armoury Crate", ("armourycrate.service.exe", "lightingservice.exe", "armourycrate.usersessionhelper.exe")),
     ("Corsair iCUE", ("icue.exe", "corsair.service.exe")),
     ("Logitech G HUB", ("lghub_agent.exe", "lghub.exe")),
@@ -1292,8 +1297,24 @@ CONFLICTS = (
 )
 
 
-def find_conflicts():
-    """Calisan cakisan isik programlarinin adlari."""
+def find_conflicts(settings=None):
+    """Calisan ve kullanicinin 'kalsin' demedigi, isiklarla cakisan programlarin adlari.
+    Birlikte calisabildigimiz programlar (Razer Synapse: Chroma SDK) cakisma sayilmaz."""
+    names = find_running_rgb_apps()
+    st = settings if settings is not None else load_settings()
+    ignored = set(st.get("cakisma_yoksay") or [])
+    out = []
+    for n in names:
+        if n in ignored:
+            continue
+        if n == CHROMA_CONFLICT and st.get("uyumlu_mod", True) and chroma_available():
+            continue
+        out.append(n)
+    return out
+
+
+def find_running_rgb_apps():
+    """Calisan uretici isik programlarinin adlari."""
     if sys.platform != "win32":
         return []
     try:
@@ -1446,6 +1467,201 @@ def install_crash_logging():
     threading.excepthook = thook
 
 
+# ----------------------------------------------------------------------------
+# Razer Synapse ile birlikte calisma (Chroma SDK)
+# Synapse kuruluysa Razer cihazlarina OpenRGB ile dogrudan yazmayiz (Synapse ile kavga eder,
+# kullanici makrolarini ve ayarlarini kaybetmek istemez). Rengi Synapse'in resmi kanalindan,
+# Chroma SDK'nin yerel REST arayuzunden gondeririz. Synapse "Lighting app in use" kisminda
+# bizi gosterir; bizim oturumumuz kapaninca kendi efektine doner.
+# ----------------------------------------------------------------------------
+CHROMA_PORT = 54235
+CHROMA_DEVICES = ("keyboard", "mouse", "mousepad", "headset", "keypad", "chromalink")
+CHROMA_APP = {
+    "title": "RGB Tema Merkezi",
+    "description": "Windows temasiyla uyumlu isik rengi",
+    "author": {"name": "Yusuf Yigit", "contact": "https://github.com/yusufyigitdev/rgb-tema-merkezi"},
+    "device_supported": list(CHROMA_DEVICES),
+    "category": "application",
+}
+CHROMA = {"bridge": None}
+_chroma_cache = {"t": 0.0, "v": False}
+
+
+def is_razer(name):
+    return "razer" in (name or "").lower()
+
+
+def chroma_available():
+    """Synapse'in Chroma SDK sunucusu bu bilgisayarda dinliyor mu?"""
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", CHROMA_PORT), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def chroma_on(settings=None):
+    """Razer cihazlari Synapse uzerinden mi yonetilecek? (5 sn onbellekli; her karede cagrilir)"""
+    now = time.time()
+    if now - _chroma_cache["t"] < 5:
+        return _chroma_cache["v"]
+    st = settings if settings is not None else load_settings()
+    v = bool(st.get("uyumlu_mod", True)) and chroma_available()
+    _chroma_cache.update(t=now, v=v)
+    return v
+
+
+def chroma_color(rgb):
+    """Chroma SDK renkleri BGR sirasinda bekler."""
+    r, g, b = (int(max(0, min(255, v))) for v in rgb)
+    return r | (g << 8) | (b << 16)
+
+
+class ChromaBridge:
+    """Synapse ile tek oturum: son istenen rengi gonderir, oturumu canli tutar (15 sn'de dusuyor),
+    Synapse yeniden baslarsa yeniden baglanir. Hizli gelen renkler (efektler) birlestirilir."""
+
+    def __init__(self):
+        import threading
+        import urllib.request
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.lock = threading.Lock()
+        self.event = threading.Event()
+        self.want = None
+        self.sent = None
+        self.uri = None
+        self.paused = False
+        self.ok = False
+        self.last_try = 0.0
+        self.last_beat = 0.0
+        self.last_err = 0.0
+        threading.Thread(target=self._run, daemon=True, name="chroma").start()
+        import atexit
+        atexit.register(self.close)
+
+    def set_color(self, rgb):
+        with self.lock:
+            self.want = tuple(int(v) for v in rgb)
+            self.paused = False
+        self.event.set()
+
+    def pause(self, flag=True):
+        with self.lock:
+            self.paused = bool(flag)
+        self.event.set()
+
+    def _req(self, method, url, body=None, timeout=2.0):
+        import urllib.request
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req = urllib.request.Request(url, data=data, method=method,
+                                     headers={"Content-Type": "application/json"})
+        with self.opener.open(req, timeout=timeout) as r:
+            raw = r.read()
+        try:
+            return json.loads(raw.decode("utf-8")) if raw else {}
+        except ValueError:
+            return {}
+
+    def _open(self):
+        res = self._req("POST", "http://127.0.0.1:{}/razer/chromasdk".format(CHROMA_PORT), CHROMA_APP)
+        uri = res.get("uri") if isinstance(res, dict) else None
+        if not uri:
+            raise RuntimeError("Chroma SDK oturum acmadi: {}".format(res))
+        self.uri = uri.rstrip("/")
+        self.sent = None
+        time.sleep(1.0)  # Synapse oturumu hazirlarken gelen ilk renkleri yok sayiyor
+        self.last_beat = time.time()
+
+    def _close_session(self):
+        uri, self.uri, self.ok, self.sent = self.uri, None, False, None
+        if uri:
+            try:
+                self._req("DELETE", uri, timeout=1.0)
+            except Exception:
+                pass
+
+    def close(self):
+        try:
+            self._close_session()
+        except Exception:
+            pass
+
+    def _send(self, rgb):
+        body = {"effect": "CHROMA_STATIC", "param": {"color": chroma_color(rgb)}}
+        for d in CHROMA_DEVICES:
+            self._req("PUT", "{}/{}".format(self.uri, d), body)
+        self.sent = rgb
+        self.last_beat = time.time()
+
+    def _run(self):
+        while True:
+            self.event.wait(1.0)
+            self.event.clear()
+            with self.lock:
+                want, paused = self.want, self.paused
+            try:
+                if paused or want is None:
+                    if self.uri:
+                        self._close_session()
+                    continue
+                if self.uri is None:
+                    if time.time() - self.last_try < 10:
+                        continue
+                    self.last_try = time.time()
+                    if not chroma_available():
+                        self.ok = False
+                        continue
+                    self._open()
+                    with self.lock:
+                        want = self.want
+                if want != self.sent:
+                    self._send(want)
+                elif time.time() - self.last_beat > 5:
+                    self._req("PUT", self.uri + "/heartbeat")
+                    self.last_beat = time.time()
+                self.ok = True
+            except Exception as e:
+                if time.time() - self.last_err > 300:  # kayit dosyasini doldurmasin
+                    self.last_err = time.time()
+                    log_error("Razer Synapse (Chroma): " + repr(e))
+                self.uri, self.ok, self.sent = None, False, None
+
+
+def start_chroma():
+    """Bu surecte Synapse koprusunu baslat (pencere ve arka plan yardimcisi kullanir)."""
+    if CHROMA["bridge"] is None and (sys.platform == "win32" or os.environ.get("RGB_CHROMA_TEST")):
+        CHROMA["bridge"] = ChromaBridge()
+    return CHROMA["bridge"]
+
+
+def razer_out(settings):
+    """Arka plan yardimcisinin Synapse'e gonderecegi renk (Razer cihazinin kalibrasyonuyla)."""
+    names = [n for n in (settings.get("cihazlar") or {}) if is_razer(n)]
+    name = names[0] if names else "Razer"
+    cal = (settings.get("cihazlar") or {}).get(name) or default_cal_for(name)
+    scale = master_scale(settings)
+    return tuple(int(round(max(0, min(255, v * scale)))) for v in calibrate(hex_to_rgb(settings["hedef"]), cal))
+
+
+def chroma_hold_loop(bridge):
+    """Arka plan yardimcisi: pencere kapaliyken Synapse'teki rengi tutar. Pencere acikken
+    renkleri o gonderir; iki oturum birbirini ezmesin diye burada oturumu kapatiriz."""
+    while True:
+        try:
+            st = load_settings()
+            if not st.get("arkaplan", True):
+                bridge.close()
+                return
+            if gui_running() or not chroma_on(st):
+                bridge.pause(True)
+            else:
+                bridge.set_color(razer_out(st))
+        except Exception as e:
+            log_error("Synapse renk tutma: " + repr(e))
+        time.sleep(3)
+
+
 def send_device_color(dev, out, cal):
     """Bir cihaza rengi gonder: LED basina, bolge basina ya da tek renk (kalibrasyona gore)."""
     led_cal = cal.get("ledler") or {}
@@ -1464,13 +1680,24 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
     if scale is None:
         scale = master_scale(settings)
     results = []
+    via_chroma = chroma_on(settings)
+    chroma_sent = False
     for dev in client.devices:
         cal = settings["cihazlar"].get(dev.name) or default_cal_for(dev.name)
         settings["cihazlar"][dev.name] = cal
-        if prepare:
-            prepare_device(dev)
         out = out_fn(dev.name, cal) if out_fn else calibrate(target, cal)
         out = tuple(int(round(max(0, min(255, v * scale)))) for v in out)
+        if via_chroma and is_razer(dev.name):
+            # Synapse yonetiyor: rengi onun kanalindan gonder (bu surecte kopru yoksa arka plan
+            # yardimcisi gonderir); OpenRGB ile dokunma
+            bridge = CHROMA["bridge"]
+            if bridge is not None and not chroma_sent:
+                bridge.set_color(out)
+                chroma_sent = True
+            results.append((dev.name, out, None))
+            continue
+        if prepare:
+            prepare_device(dev)
         try:
             send_device_color(dev, out, cal)
             results.append((dev.name, out, None))
@@ -2121,6 +2348,11 @@ def run_gui():
         messagebox.showinfo(T("RGB Tema Merkezi"), T("Program zaten açık. Görev çubuğundaki pencereye bak."))
         r.destroy()
         return
+
+    try:
+        start_chroma()
+    except Exception as e:
+        log_error("Synapse koprusu: " + repr(e))
 
     def _wake_bg():
         try:

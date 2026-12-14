@@ -25,6 +25,7 @@ One app for the lights, Windows Settings for the accent color, something else fo
 - Applies your lights at Windows startup, silently
 - Backs up your Windows settings first; one click restores them
 - Turkish and English interface (switch at the bottom-left)
+- **Works together with Razer Synapse:** if Synapse is installed, Razer devices get their color through Synapse's official Chroma channel, so your macros and key settings stay. Other manufacturer apps get a warning you can dismiss
 
 ## Install
 
