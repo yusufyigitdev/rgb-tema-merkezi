@@ -287,6 +287,13 @@ class LightEngine:
         with self.lock:
             return json.loads(json.dumps({k: self.settings[k] for k in keys if k in self.settings}))
 
+    def _ekran_out_fn(self, renk, tipler, yerlesim):
+        m = self.m
+
+        def fn(name, cal):
+            return m.calibrate(renk[device_role(name, tipler.get(name), yerlesim)], cal)
+        return fn
+
     def _run(self):
         m = self.m
         client, snap, fade = None, None, None
@@ -298,6 +305,7 @@ class LightEngine:
         dark_bg = "#202020"
         cap = None  # ekran yakalayici: yalniz ekran modunda, bu is parcaciginda yasar
         smooth = {}
+        cap_retry = 0.0
         while True:
             with self.lock:
                 stop = self.state["stop"]
@@ -394,23 +402,15 @@ class LightEngine:
                 scale *= f
                 out_fn = None
                 preview = mix(dark_bg, target, f)
-            else:  # renk dongusu
-                cols = [t[1] for t in m.all_themes(snap)]
-                a, b, s = cycle_colors(now - t0, hiz, cols)
-
-                def out_fn(name, cal, a=a, b=b, s=s):
-                    return m.lerp_rgb(m.color_out(snap, name, a), m.color_out(snap, name, b), s)
-                preview = mix(a, b, s)
-            if scale <= 0.001:
-                preview = dark_bg
-            roller = {r: preview for r in ROLES}
-            if mode == "ekran":
-                if cap is None:
+            elif mode == "ekran":
+                if cap is None and now >= cap_retry:
                     try:
                         cap = ekran_yakalama.Capturer(64, 36)
                     except Exception as e:
                         m.log_error("ekran yakalama: " + repr(e))
                         cap = None
+                    if cap is None or getattr(cap, "backend", "yok") == "yok":
+                        cap_retry = now + 5.0  # yakalama yok: 5 sn'de bir yeniden dene
                     smooth = {}
                     with self.lock:
                         self.state["ekran_backend"] = getattr(cap, "backend", "yok")
@@ -435,10 +435,20 @@ class LightEngine:
                     renk[r] = c if c is not None else m.hex_to_rgb(target)  # renk yoksa tema rengi
                 tipler = {d.name: getattr(getattr(d, "type", None), "name", None) for d in client.devices}
 
-                out_fn = (lambda name, cal, renk=renk, tipler=tipler, yerlesim=yerlesim:
-                          m.calibrate(renk[device_role(name, tipler.get(name), yerlesim)], cal))
+                out_fn = self._ekran_out_fn(renk, tipler, yerlesim)
                 roller = {r: m.rgb_to_hex(renk[r]) for r in ROLES}
                 preview = roller["genel"]
+            else:  # renk dongusu
+                cols = [t[1] for t in m.all_themes(snap)]
+                a, b, s = cycle_colors(now - t0, hiz, cols)
+
+                def out_fn(name, cal, a=a, b=b, s=s):
+                    return m.lerp_rgb(m.color_out(snap, name, a), m.color_out(snap, name, b), s)
+                preview = mix(a, b, s)
+            if scale <= 0.001:
+                preview = dark_bg
+            if mode != "ekran":
+                roller = {r: preview for r in ROLES}
             with self.lock:
                 self.state["preview"] = preview
                 self.state["preview_roller"] = roller

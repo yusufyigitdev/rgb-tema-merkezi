@@ -156,6 +156,7 @@ def test_ekran_modundan_cikinca_yakalama_kapanir(win, monkeypatch):
     import ekran_yakalama
     w, calls, qapp = win
     monkeypatch.setattr(ekran_yakalama, "Capturer", SahteYakalayici)
+    monkeypatch.setattr(w.m, "calibrate", lambda rgb, cal: tuple(rgb))
     w.set_mode("ekran")
     pump(qapp, 400)
     assert SahteYakalayici.son is not None and not SahteYakalayici.son.closed
