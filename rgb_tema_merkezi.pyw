@@ -2155,7 +2155,7 @@ LIVE_MODES = ("nefes", "dongu", "ekran")
 LIVE_RECONNECT_WAIT = 3.0
 
 
-def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None):
+def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monotonic):
     """Arka plan yardimcisi: pencere kapaliyken canli modlari (nefes, dongu, ekran) surer.
     Pencere aciksa ya da mod sabitse hicbir sey yazmaz (tek yazici kurali). Pencerenin
     LightEngine'inin kucuk bir yerel esdegeri; renkler ayni isik_motoru islevlerinden gelir."""
@@ -2164,9 +2164,10 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None):
     connect_fn = connect_fn or connect
     client, cap, smooth = None, None, {}
     settings, read_at = None, 0.0
-    t0 = time.perf_counter()
+    t0 = clock()
     last_log = 0.0
     cap_dead = False
+    gui_at, gui_on = -1e9, False  # gui_running bir TCP baglantisi: en cok 0.25 sn'de bir sorulur
 
     def kapat_capturer():
         nonlocal cap
@@ -2194,11 +2195,13 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None):
 
     while not stop.is_set():
         try:
-            now = time.perf_counter()
+            now = clock()
             if settings is None or now - read_at >= 1.0:
                 settings, read_at = load_settings(), now
             mode = settings.get("efekt", "sabit")
-            if mode not in LIVE_MODES or gui_running():
+            if now - gui_at >= 0.25 and mode in LIVE_MODES:
+                gui_on, gui_at = gui_running(), now
+            if mode not in LIVE_MODES or gui_on:
                 kapat_capturer()
                 cap_dead = False
                 kapat_istemci()  # bosta OpenRGB'ye bagli kalma
