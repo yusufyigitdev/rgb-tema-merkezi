@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.1.2"
+VERSION = "1.1.3"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -630,6 +630,25 @@ def run_scheduled_theme(dark):
             set_brightness(int(br))
         except Exception:
             pass
+
+
+def catch_up_theme(settings):
+    """Bilgisayar acik/koyu gecis saatinde uykudaysa ya da kapaliysa Windows o gorevi kacirir.
+    Acilista ve uyanista saate bakip olmasi gereken modu uygula."""
+    if sys.platform != "win32" or not settings.get("oto_tema"):
+        return
+    import datetime
+    la, da = (sun_times(settings=settings) if settings.get("oto_gunes", True)
+              else (settings.get("oto_acik", "07:30"), settings.get("oto_koyu", "17:30")))
+    now = datetime.datetime.now().strftime("%H:%M")
+    dark = not (la <= now < da)
+    if bool(_reg_get(K_PERS, "AppsUseLightTheme", 1)) != (not dark):
+        try:
+            if fullscreen_app_running():
+                return  # oyun aciksa dokunma; zamanlanmis gorev ya da sonraki uyanis halleder
+        except Exception:
+            pass
+        run_scheduled_theme(dark)
 
 
 def gui_running():
@@ -3312,6 +3331,10 @@ def run_headless(wake=False):
                 set_auto_theme(True, *sun_times(settings=settings))
             except Exception as e:
                 log_error("oto tema guncelleme: " + repr(e))
+    try:
+        catch_up_theme(load_settings())
+    except Exception as e:
+        log_error("tema telafisi: " + repr(e))
     if gui_running():
         return  # pencere aciksa isiklari o yonetiyor (30 sn'de bir yeniden gonderir)
     known = set(load_settings().get("cihazlar", {}))
