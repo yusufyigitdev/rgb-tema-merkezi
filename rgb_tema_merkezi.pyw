@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.6.0"
+VERSION = "1.6.1"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1564,7 +1564,9 @@ class ChromaBridge:
             return {}
 
     def _open(self):
-        res = self._req("POST", "http://127.0.0.1:{}/razer/chromasdk".format(CHROMA_PORT), CHROMA_APP)
+        # Synapse'in sunucusu yalnizca "localhost" adiyla gelen istekleri kabul ediyor
+        # (127.0.0.1 ile "400 Invalid Hostname" donuyor)
+        res = self._req("POST", "http://localhost:{}/razer/chromasdk".format(CHROMA_PORT), CHROMA_APP)
         uri = res.get("uri") if isinstance(res, dict) else None
         if not uri:
             raise RuntimeError("Chroma SDK oturum acmadi: {}".format(res))

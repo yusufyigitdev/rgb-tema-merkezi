@@ -28,8 +28,12 @@ def chroma(app, monkeypatch):
             self.wfile.write(raw)
 
         def do_POST(self):
+            if not self.headers.get("Host", "").startswith("localhost"):
+                self.send_response(400)  # gercek Synapse de boyle: "Invalid Hostname"
+                self.end_headers()
+                return
             calls.append(("POST", self.path, self._body()))
-            self._ok({"sessionid": 1, "uri": "http://127.0.0.1:{}/chromasdk".format(srv.server_port)})
+            self._ok({"sessionid": 1, "uri": "http://localhost:{}/chromasdk".format(srv.server_port)})
 
         def do_PUT(self):
             calls.append(("PUT", self.path, self._body()))
@@ -39,7 +43,7 @@ def chroma(app, monkeypatch):
             calls.append(("DELETE", self.path, None))
             self._ok({"result": 0})
 
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv = ThreadingHTTPServer(("localhost", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setattr(app, "CHROMA_PORT", srv.server_port)
     monkeypatch.setenv("RGB_CHROMA_TEST", "1")
