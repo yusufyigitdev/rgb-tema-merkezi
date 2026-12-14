@@ -1044,6 +1044,7 @@ def run_resident():
     if load_settings().get("uyumlu_mod", True):
         start_bridges()
         threading.Thread(target=bridges_hold_loop, daemon=True).start()
+    threading.Thread(target=live_loop, args=(threading.Event(),), daemon=True).start()
     next_update = time.time() + 120  # acilistan 2 dk sonra, sonra 6 saatte bir
     while True:
         try:
@@ -2136,17 +2137,135 @@ def bridges_hold_loop():
                     b.close()
                 return
             gui = gui_running()
+            canli = st.get("efekt", "sabit") in LIVE_MODES  # canli modda yalniz OpenRGB yazar
             for cls in VENDORS:
                 b = BRIDGES.get(cls.key)
                 if b is None:
                     continue
-                if gui or not vendor_on(cls, st):
+                if gui or canli or not vendor_on(cls, st):
                     b.pause(True)
                 else:
                     b.set_color(vendor_out(st, cls))
         except Exception as e:
             log_error("uretici renk tutma: " + repr(e))
         time.sleep(3)
+
+
+LIVE_MODES = ("nefes", "dongu", "ekran")
+LIVE_RECONNECT_WAIT = 3.0
+
+
+def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None):
+    """Arka plan yardimcisi: pencere kapaliyken canli modlari (nefes, dongu, ekran) surer.
+    Pencere aciksa ya da mod sabitse hicbir sey yazmaz (tek yazici kurali). Pencerenin
+    LightEngine'inin kucuk bir yerel esdegeri; renkler ayni isik_motoru islevlerinden gelir."""
+    from isik_motoru import (ROLES, Smoother, analyze_screen, breathe_level, cycle_colors,
+                             device_role)
+    connect_fn = connect_fn or connect
+    client, cap, smooth = None, None, {}
+    settings, read_at = None, 0.0
+    t0 = time.perf_counter()
+    last_log = 0.0
+    cap_dead = False
+
+    def kapat_capturer():
+        nonlocal cap
+        if cap is not None:
+            try:
+                cap.close()
+            except Exception:
+                pass
+            cap = None
+
+    def kapat_istemci():
+        nonlocal client
+        if client is not None:
+            try:
+                client.disconnect()
+            except Exception:
+                pass
+            client = None
+
+    def hata(text):
+        nonlocal last_log
+        if time.time() - last_log > 60:  # en cok dakikada bir kez
+            last_log = time.time()
+            log_error(text)
+
+    while not stop.is_set():
+        try:
+            now = time.perf_counter()
+            if settings is None or now - read_at >= 1.0:
+                settings, read_at = load_settings(), now
+            mode = settings.get("efekt", "sabit")
+            if mode not in LIVE_MODES or gui_running():
+                kapat_capturer()
+                cap_dead = False
+                kapat_istemci()  # bosta OpenRGB'ye bagli kalma
+                stop.wait(1.0)
+                settings = None
+                continue
+            if mode != "ekran":
+                kapat_capturer()
+                cap_dead = False
+            if client is None:
+                client = connect_fn(retries=1)
+                for d in client.devices:
+                    prepare_device(d)
+            snap = settings
+            scale = master_scale(snap)
+            hiz = float(snap.get("efekt_hiz", 0.5))
+            out_fn = None
+            if mode == "nefes":
+                scale *= breathe_level(now - t0, hiz)
+            elif mode == "dongu":
+                cols = [t[1] for t in all_themes(snap)]
+                a, b, s = cycle_colors(now - t0, hiz, cols)
+
+                def dongu_fn(name, cal, a=a, b=b, s=s):
+                    return lerp_rgb(color_out(snap, name, a), color_out(snap, name, b), s)
+                out_fn = dongu_fn
+            else:
+                if cap is None and not cap_dead:
+                    try:
+                        import ekran_yakalama
+                        cap = (capturer_cls or ekran_yakalama.Capturer)(64, 36)
+                    except Exception as e:
+                        hata("ekran yakalama (arka plan): " + repr(e))
+                        cap_dead = True
+                    smooth = {}
+                bolge = {r: None for r in ROLES}
+                try:
+                    kare = cap.grab() if cap is not None else None
+                    if kare is not None:
+                        bolge = analyze_screen(kare, float(snap.get("ekran_canlilik", 0.6)))
+                except Exception as e:
+                    hata("ekran analizi (arka plan): " + repr(e))
+                yum = float(snap.get("ekran_yumusaklik", 0.5))
+                alpha = 0.6 - 0.5 * min(1.0, max(0.0, yum))
+                renk = {}
+                for r in ROLES:
+                    sm = smooth.setdefault(r, Smoother(alpha))
+                    sm.alpha = alpha
+                    c = sm.step(bolge[r])
+                    renk[r] = c if c is not None else hex_to_rgb(snap["hedef"])
+                tipler = {d.name: getattr(getattr(d, "type", None), "name", None) for d in client.devices}
+                yerlesim = dict(snap.get("cihaz_yerlesimi", {}))
+
+                def ekran_fn(name, cal):
+                    return calibrate(renk[device_role(name, tipler.get(name), yerlesim)], cal)
+                out_fn = ekran_fn
+            results = apply_all(client, snap, out_fn=out_fn, scale=scale, log=False, live=True)
+            bad = [r for r in results if r[2]]
+            if bad:
+                raise bad[0][2]
+            stop.wait(1.0 / fps)
+        except Exception as e:
+            hata("canli isiklar (arka plan): " + repr(e))
+            kapat_istemci()
+            stop.wait(LIVE_RECONNECT_WAIT)
+    kapat_capturer()
+    kapat_istemci()
 
 
 def send_device_color(dev, out, cal):
