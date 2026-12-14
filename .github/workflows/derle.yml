@@ -4,7 +4,7 @@ name: Derle
 # (ornek: v1.0.0) Surumler sayfasina yayinlar. Elle de baslatilabilir.
 on:
   push:
-    branches: [main]
+    branches: [main, deneme]  # deneme: derlenir ve test edilir ama yayinlanmaz
     paths:
       - "rgb_tema_merkezi.pyw"
       - "arayuz.py"
@@ -96,6 +96,26 @@ jobs:
           if (Test-Path (Join-Path $app "RGB Tema Merkezi.exe")) { throw "kaldirmadan sonra program dosyasi kaldi" }
           Write-Host "Kurulum, calisirken guncelleme ve kaldirma: TAMAM"
 
+      - name: Otomatik güncelleme testi (sessiz kurulum pencereyi yeniden açar)
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\*kurulum.exe | Select-Object -First 1).FullName
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru; $p.WaitForExit()
+          if ($p.ExitCode -ne 0) { throw "ilk kurulum basarisiz: $($p.ExitCode)" }
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/MERGETASKS=!surucu','/GUIAC=1','/LOG=oto.txt' -PassThru; $p.WaitForExit()
+          if ($p.ExitCode -ne 0) { Get-Content oto.txt -Tail 30; throw "otomatik guncelleme kurulumu basarisiz: $($p.ExitCode)" }
+          $gui = $null
+          for ($i = 0; $i -lt 30 -and -not $gui; $i++) {
+            Start-Sleep 1
+            $gui = Get-CimInstance Win32_Process -Filter "name='RGB Tema Merkezi.exe'" | Where-Object { $_.CommandLine -notmatch '--' }
+          }
+          if (-not $gui) { throw "guncellemeden sonra pencere yeniden acilmadi" }
+          if (Select-String -Path oto.txt -Pattern "Yonetici adimi") { throw "otomatik guncelleme yonetici adimini calistirdi (onay isterdi)" }
+          Get-Process "RGB Tema Merkezi" -ErrorAction SilentlyContinue | Stop-Process -Force
+          $app = Join-Path $env:LOCALAPPDATA "Programs\RGB Tema Merkezi"
+          $p = Start-Process (Join-Path $app "unins000.exe") -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru; $p.WaitForExit()
+          Write-Host "Otomatik guncelleme: TAMAM"
+
       - name: Işık sürücüsü ve OpenRGB hizmeti testi
         shell: pwsh
         run: |
@@ -125,6 +145,7 @@ jobs:
             dist/*.msix
 
       - name: Sürüm yayınla
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.surum.outputs.surum }}

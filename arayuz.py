@@ -118,6 +118,11 @@ EN_EXTRA = {
     "Bunu destekleyen her marka cihaz, temanın Windows vurgu rengiyle yanar":
         "Any brand of device that supports it lights up in the theme's Windows accent color",
     "Ayarları aç": "Open settings",
+    "Güncellemeleri otomatik kur": "Install updates automatically",
+    "Yeni sürüm çıkınca arka planda indirilip kurulur; oyun oynarken beklenir.":
+        "New versions are downloaded and installed in the background; it waits while you're gaming.",
+    "RGB Tema Merkezi {} kuruluyor. Pencere birkaç saniye içinde kapanıp yeniden açılacak.":
+        "Installing RGB Tema Merkezi {}. The window will close and reopen in a few seconds.",
     "Ayar değiştirilemedi.": "The setting could not be changed.",
     "Bunun için \"Tema seçince Windows vurgu rengini de değiştir\" açık olmalı (Temalar sayfası).":
         "This needs \"Also change the Windows accent color\" turned on (Themes page).",
@@ -1738,6 +1743,13 @@ class MainWindow(FluentWindow):
             ub = PushButton(FIF.UPDATE, T("Güncellemeleri denetle"))
             ub.clicked.connect(lambda: self.check_update(manual=True))
             g.addSettingCard(card_with(FIF.UPDATE, T("Güncellemeler"), T("Sürüm") + " " + m.VERSION, [ub]))
+            if m.auto_update_supported():
+                def au(v):
+                    s["otomatik_guncelle"] = bool(v)
+                    self.save()
+                g.addSettingCard(card_with(FIF.DOWNLOAD, T("Güncellemeleri otomatik kur"),
+                                           T("Yeni sürüm çıkınca arka planda indirilip kurulur; oyun oynarken beklenir."),
+                                           [switch(s.get("otomatik_guncelle", True), au, m)]))
         gh = HyperlinkButton("https://github.com/yusufyigitdev/rgb-tema-merkezi", "GitHub")
         g.addSettingCard(card_with(FIF.GITHUB, "RGB Tema Merkezi " + m.VERSION,
                                    "© Yusuf Yiğit · " + T("Açık kaynak, GPL-3.0 lisanslı"), [gh]))
@@ -1768,6 +1780,22 @@ class MainWindow(FluentWindow):
         m = self.m
 
         def work():
+            if m.auto_update_supported() and self.settings.get("otomatik_guncelle", True):
+                try:  # yeni surum varsa sessizce kur; pencere kapanip yeniden acilir
+                    v = m.maybe_auto_update(force=manual, relaunch_gui=True)
+                except Exception as e:
+                    m.log_error("otomatik guncelleme: " + repr(e))
+                    v = None
+                    if manual:
+                        msg = "{}: {}".format(self.T("Güncelleme denetlenemedi"), e)
+                        self.bridge.call.emit(lambda: self.toast(msg, error=True))
+                        return
+                if v:
+                    txt = self.T("RGB Tema Merkezi {} kuruluyor. Pencere birkaç saniye içinde kapanıp yeniden açılacak.").format(v)
+                    self.bridge.call.emit(lambda: self.toast(txt))
+                elif manual:
+                    self.bridge.call.emit(lambda: self.toast("En son sürümü kullanıyorsun."))
+                return
             try:
                 res = m.check_update()
             except Exception as e:

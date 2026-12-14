@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.8.2"
+VERSION = "1.9.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -917,21 +917,112 @@ def start_resident():
 RELEASES_API = "https://api.github.com/repos/yusufyigitdev/rgb-tema-merkezi/releases/latest"
 
 
-def check_update():
-    """GitHub'da daha yeni surum varsa (surum, sayfa adresi) doner. Store surumunu Store gunceller."""
+RELEASE_DL_PREFIX = "https://github.com/yusufyigitdev/rgb-tema-merkezi/releases/download/"
+
+
+def _version_tuple(v):
+    import re
+    return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+
+
+def latest_release():
+    """GitHub'daki son surum: {"surum", "sayfa", "kurulum"} (kurulum dosyasinin adresi ya da None)."""
     import json as _json
     import urllib.request
     req = urllib.request.Request(RELEASES_API, headers={"User-Agent": APP_NAME, "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=8) as r:
         data = _json.loads(r.read().decode("utf-8"))
-    tag = str(data.get("tag_name", "")).lstrip("vV")
+    setup = None
+    for a in data.get("assets") or []:
+        url = str(a.get("browser_download_url") or "")
+        if str(a.get("name", "")).endswith("-kurulum.exe") and url.startswith(RELEASE_DL_PREFIX):
+            setup = url
+    return {"surum": str(data.get("tag_name", "")).lstrip("vV"),
+            "sayfa": data.get("html_url") or "https://github.com/yusufyigitdev/rgb-tema-merkezi/releases/latest",
+            "kurulum": setup}
 
-    def num(v):
-        return tuple(int(x) for x in re.findall(r"\d+", v)[:3])
-    import re
-    if tag and num(tag) > num(VERSION):
-        return tag, data.get("html_url") or "https://github.com/yusufyigitdev/rgb-tema-merkezi/releases/latest"
+
+def check_update():
+    """GitHub'da daha yeni surum varsa (surum, sayfa adresi) doner. Store surumunu Store gunceller."""
+    info = latest_release()
+    if info["surum"] and _version_tuple(info["surum"]) > _version_tuple(VERSION):
+        return info["surum"], info["sayfa"]
     return None
+
+
+# ----------------------------------------------------------------------------
+# Otomatik guncelleme: kurulumla gelen surumde yeni surum cikinca kurulum dosyasi arka planda
+# indirilir ve sessizce calistirilir. Kurulum programi kapatir, gunceller, arka plan yardimcisini
+# (ve pencere acikti ise pencereyi) yeniden baslatir. Store surumunu Store, tasinabilir surumu
+# kullanici gunceller.
+# ----------------------------------------------------------------------------
+def auto_update_supported():
+    return (sys.platform == "win32" and FROZEN and not PACKAGED
+            and os.path.isfile(os.path.join(APP_DIR, "unins000.exe")))
+
+
+def download_setup(url, version):
+    import urllib.request
+    if not url.startswith(RELEASE_DL_PREFIX):
+        raise ValueError("beklenmeyen indirme adresi: " + url)
+    folder = os.path.join(DATA_DIR, "guncelleme")
+    os.makedirs(folder, exist_ok=True)
+    for f in os.listdir(folder):  # eski indirmeler
+        try:
+            os.remove(os.path.join(folder, f))
+        except OSError:
+            pass
+    dest = os.path.join(folder, "RGB-Tema-Merkezi-{}-kurulum.exe".format(version))
+    req = urllib.request.Request(url, headers={"User-Agent": APP_NAME})
+    with urllib.request.urlopen(req, timeout=60) as r, open(dest + ".part", "wb") as f:
+        while True:
+            chunk = r.read(1 << 16)
+            if not chunk:
+                break
+            f.write(chunk)
+    with open(dest + ".part", "rb") as f:
+        head = f.read(2)
+    if head != b"MZ" or os.path.getsize(dest + ".part") < 1_000_000:
+        raise ValueError("indirilen kurulum dosyasi gecersiz")
+    os.replace(dest + ".part", dest)
+    return dest
+
+
+def setup_args(setup, relaunch_gui):
+    """Sessiz guncelleme komutu. Surucu (PawnIO) adimi atlanir: o bir kez kurulur ve her
+    guncellemede Windows onayi istemesin."""
+    args = [setup, "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/MERGETASKS=!surucu"]
+    if relaunch_gui:
+        args.append("/GUIAC=1")
+    return args
+
+
+def install_update(info, relaunch_gui):
+    setup = download_setup(info["kurulum"], info["surum"])
+    log_error("otomatik guncelleme: {} -> {} kuruluyor".format(VERSION, info["surum"]))
+    # Kurulum programi bizi kapatacak: ondan bagimsiz baslat
+    subprocess.Popen(setup_args(setup, relaunch_gui), close_fds=True,
+                     creationflags=0x00000008 | 0x00000200)  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+
+
+def maybe_auto_update(force=False, relaunch_gui=None):
+    """Yeni surum varsa kur. Ayni surumu 12 saatte bir kereden fazla denemez; tam ekran bir uygulama
+    (oyun, film) aciksa kurmaz, sonraki denemeye birakir."""
+    st = load_settings()
+    if not auto_update_supported() or not st.get("otomatik_guncelle", True):
+        return None
+    info = latest_release()
+    if not info["kurulum"] or _version_tuple(info["surum"]) <= _version_tuple(VERSION):
+        return None
+    tried = st.get("guncelleme_denendi") or {}
+    if not force and tried.get("surum") == info["surum"] and time.time() - float(tried.get("t", 0)) < 12 * 3600:
+        return None
+    if not force and fullscreen_app_running():
+        return None  # oyun ya da film acik: sonra
+    st["guncelleme_denendi"] = {"surum": info["surum"], "t": time.time()}
+    save_settings(st)
+    install_update(info, gui_running() if relaunch_gui is None else relaunch_gui)
+    return info["surum"]
 
 
 def resident_lock():
@@ -953,6 +1044,7 @@ def run_resident():
     if load_settings().get("uyumlu_mod", True):
         start_bridges()
         threading.Thread(target=bridges_hold_loop, daemon=True).start()
+    next_update = time.time() + 120  # acilistan 2 dk sonra, sonra 6 saatte bir
     while True:
         try:
             st = load_settings()
@@ -961,6 +1053,13 @@ def run_resident():
             auto_tick()
         except Exception as e:
             log_error("arka plan: " + repr(e))
+        if time.time() >= next_update:
+            next_update = time.time() + 6 * 3600
+            try:
+                maybe_auto_update()
+            except Exception as e:
+                next_update = time.time() + 1800
+                log_error("otomatik guncelleme: " + repr(e))
         time.sleep(30)
 
 
@@ -1049,7 +1148,7 @@ def default_cal_for(name):
 SETTINGS_BACKUP = SETTINGS_PATH[:-5] + ".yedek.json"
 # Arka plan parcalarinin (yardimci, zamanlanmis gorev) yazdigi anahtarlar: pencerenin bellekteki
 # eski kopyasi bunlari ezmesin.
-BG_KEYS = ("son_mod", "ertele_bitis", "gece_modu")
+BG_KEYS = ("son_mod", "ertele_bitis", "gece_modu", "guncelleme_denendi")
 GUI_SETTINGS = {"obj": None}
 
 

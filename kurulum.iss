@@ -52,6 +52,8 @@ Name: "{autodesktop}\{#Ad}"; Filename: "{app}\{#Exe}"; Tasks: masaustu
 ; arka plan yardimcisini (kisayollar, erteleme) hemen baslat; sessiz guncellemede de calisir
 Filename: "{app}\{#Exe}"; Parameters: "--arkaplan"; Flags: nowait runasoriginaluser
 Filename: "{app}\{#Exe}"; Description: "{#Ad}'ni şimdi aç"; Flags: nowait postinstall skipifsilent
+; otomatik guncelleme pencere acikken yapildiysa pencereyi yeniden ac
+Filename: "{app}\{#Exe}"; Flags: nowait runasoriginaluser; Check: PencereyiAc
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/f /im ""{#Exe}"""; Flags: runhidden waituntilterminated; RunOnceId: "Kapat"
@@ -76,6 +78,11 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im "{#Exe}"', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(500);
   Result := '';
+end;
+
+function PencereyiAc: Boolean;
+begin
+  Result := ExpandConstant('{param:GUIAC|0}') = '1';
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
