@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.3.4"
+VERSION = "1.4.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -2038,6 +2038,15 @@ def run_gui():
         except Exception as e:
             log_error("arka plan baslatma: " + repr(e))
     threading.Thread(target=_wake_bg, daemon=True).start()
+
+    if os.environ.get("RGB_ARAYUZ") != "eski":
+        try:  # Windows 11 (Fluent) arayuzu; yuklenemezse eski arayuz acilir
+            import arayuz
+        except Exception as e:
+            log_error("yeni arayuz yuklenemedi, eski arayuz aciliyor: " + repr(e))
+        else:
+            arayuz.run(sys.modules[__name__], lock)
+            return
 
     try:  # net (bulanik olmayan) yazilar
         import ctypes

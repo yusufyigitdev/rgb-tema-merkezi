@@ -19,6 +19,7 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 
 ## Özellikler
 
+- **Windows 11 tasarımı:** Ayarlar uygulamasıyla aynı görünüm; Windows açık/koyu moduna kendiliğinden uyar
 - 12 hazır tema ve kendi temalarını kaydetme
 - Yumuşak renk geçişi, **Nefes** ve **Renk döngüsü** efektleri
 - Genel parlaklık, tüm ışıkları kapatma, **gece modu** (koyu temada ışıkları kısar)

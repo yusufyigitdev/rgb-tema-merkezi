@@ -7,6 +7,7 @@ on:
     branches: [main]
     paths:
       - "rgb_tema_merkezi.pyw"
+      - "arayuz.py"
       - "derle.py"
       - "kurulum.iss"
       - "openrgb/**"
@@ -40,14 +41,16 @@ jobs:
 
       - name: Araçları kur
         run: |
-          python -m pip install --upgrade pip pyinstaller pytest pyflakes
+          python -m pip install --upgrade pip pyinstaller pytest pyflakes PySide6-Fluent-Widgets
           choco install innosetup -y --no-progress
 
       # Kalite kapısı: kod denetimi ya da testlerden biri bile başarısızsa derleme ve yayın yapılmaz
       - name: Kod denetimi
-        run: python -m pyflakes rgb_tema_merkezi.pyw derle.py
+        run: python -m pyflakes rgb_tema_merkezi.pyw arayuz.py derle.py
 
       - name: Testler
+        env:
+          QT_QPA_PLATFORM: offscreen
         run: python -m pytest -q tests
 
       - name: OpenRGB'yi indir (programla birlikte dağıtılır, GPL-2.0)
@@ -71,6 +74,16 @@ jobs:
           $p = Start-Process $setup -ArgumentList ($args_ + '/LOG=kur1.txt') -PassThru; $p.WaitForExit()
           if ($p.ExitCode -ne 0) { Get-Content kur1.txt -Tail 30; throw "ilk kurulum basarisiz: $($p.ExitCode)" }
           Start-Sleep 8
+          # derlenmis pencere (Qt arayuzu) gercekten aciliyor mu?
+          $appdir = Join-Path $env:LOCALAPPDATA "Programs\RGB Tema Merkezi"
+          $p = Start-Process (Join-Path $appdir "RGB Tema Merkezi.exe") -ArgumentList '--deneme' -PassThru
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "pencere testi 60 sn icinde bitmedi" }
+          $data = Join-Path $env:APPDATA "RGB Tema Merkezi"
+          $log = Join-Path $data "rgb_tema_hata.log"
+          if (Test-Path $log) { Write-Host "--- hata kaydi ---"; Get-Content $log -Tail 40 }
+          if (-not (Test-Path (Join-Path $data "deneme_ok"))) { throw "derlenmis pencere acilamadi" }
+          if ((Test-Path $log) -and (Select-String -Path $log -Pattern "yeni arayuz yuklenemedi|BEKLENMEYEN HATA" -Quiet)) { throw "pencere hata verdi" }
+          Write-Host "Pencere testi: TAMAM ($(Get-Content (Join-Path $data 'deneme_ok')))"
           $calisan = Get-Process -Name "RGB Tema Merkezi" -ErrorAction SilentlyContinue
           if (-not $calisan) { throw "arka plan yardimcisi kurulumdan sonra baslamadi" }
           $p = Start-Process $setup -ArgumentList ($args_ + '/LOG=kur2.txt') -PassThru; $p.WaitForExit()

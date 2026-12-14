@@ -45,6 +45,15 @@ def build():
         "--add-data", "{}{}.".format(os.path.join(ROOT, "rgb_tema_merkezi.ico"), sep),
         "--paths", ROOT,
         "--collect-submodules", "openrgb",
+        # Windows 11 (Fluent) arayuzu
+        "--hidden-import", "arayuz",
+        "--collect-submodules", "qfluentwidgets",
+        "--collect-data", "qfluentwidgets",
+        # kullanilmayan buyuk Qt parcalari pakete girmesin
+        "--exclude-module", "PySide6.QtWebEngineCore", "--exclude-module", "PySide6.QtWebEngineWidgets",
+        "--exclude-module", "PySide6.QtQml", "--exclude-module", "PySide6.QtQuick", "--exclude-module", "PySide6.Qt3DCore",
+        "--exclude-module", "PySide6.QtMultimedia", "--exclude-module", "PySide6.QtCharts",
+        "--exclude-module", "PySide6.QtDataVisualization", "--exclude-module", "PySide6.QtPdf",
         "--distpath", os.path.join(ROOT, "dist"),
         "--workpath", os.path.join(ROOT, "build"),
         "--specpath", os.path.join(ROOT, "build"),
