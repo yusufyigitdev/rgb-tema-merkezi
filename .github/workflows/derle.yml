@@ -144,6 +144,17 @@ jobs:
             dist/*kurulum.exe
             dist/*.msix
 
+      - name: Deneme ön sürümü (yalnızca test; programların otomatik güncellemesi ön sürümleri almaz)
+        if: github.ref == 'refs/heads/deneme'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: deneme-${{ steps.surum.outputs.surum }}-${{ github.run_number }}
+          name: Deneme ${{ steps.surum.outputs.surum }} (test, kullanmayın)
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          body: Geliştirici testi içindir. Kullanmayın; son sürüm için Latest olanı indirin.
+          files: dist/*kurulum.exe
+
       - name: Sürüm yayınla
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
