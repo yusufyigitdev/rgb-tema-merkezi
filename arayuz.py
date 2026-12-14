@@ -24,7 +24,8 @@ from qfluentwidgets import (Action, BodyLabel, CaptionLabel, CardWidget, ColorDi
                             StrongBodyLabel, SubtitleLabel, SwitchButton, SystemThemeListener, Theme,
                             TitleLabel, TransparentPushButton, isDarkTheme, setTheme, setThemeColor)
 
-from isik_motoru import breathe_level, cycle_colors
+import ekran_yakalama
+from isik_motoru import ROLES, Smoother, analyze_screen, breathe_level, cycle_colors, device_role
 
 # Yeni arayuzun Ingilizce metinleri (ana programdaki EN sozlugune eklenir)
 EN_EXTRA = {
@@ -248,6 +249,7 @@ class LightEngine:
         self.lock = threading.RLock()
         self.state = {"mode": settings.get("efekt", "sabit"), "hiz": float(settings.get("efekt_hiz", 0.5)),
                       "dirty": True, "prev": settings["hedef"], "stop": False, "preview": settings["hedef"],
+                      "preview_roller": {r: settings["hedef"] for r in ROLES}, "ekran_backend": "",
                       "connected": False, "uyardi": False}
         self.wake = threading.Event()
         self.out = queue.Queue()
@@ -294,6 +296,8 @@ class LightEngine:
         save_at = 0.0
         last_results = None
         dark_bg = "#202020"
+        cap = None  # ekran yakalayici: yalniz ekran modunda, bu is parcaciginda yasar
+        smooth = {}
         while True:
             with self.lock:
                 stop = self.state["stop"]
@@ -315,6 +319,12 @@ class LightEngine:
                 sent_static = False
             if stop:
                 mode, fade = "sabit", None
+            if mode != "ekran" and cap is not None:  # moddan cikildi: yakalama hemen kapanir
+                try:
+                    cap.close()
+                except Exception:
+                    pass
+                cap = None
             if client is None:
                 try:
                     client = m.connect(retries=1)
@@ -393,10 +403,47 @@ class LightEngine:
                 preview = mix(a, b, s)
             if scale <= 0.001:
                 preview = dark_bg
+            roller = {r: preview for r in ROLES}
+            if mode == "ekran":
+                if cap is None:
+                    try:
+                        cap = ekran_yakalama.Capturer(64, 36)
+                    except Exception as e:
+                        m.log_error("ekran yakalama: " + repr(e))
+                        cap = None
+                    smooth = {}
+                    with self.lock:
+                        self.state["ekran_backend"] = getattr(cap, "backend", "yok")
+                hedef = {r: None for r in ROLES}
+                try:
+                    kare = cap.grab() if cap is not None else None
+                    if kare is not None:
+                        with self.lock:
+                            vivid = float(self.settings.get("ekran_canlilik", 0.6))
+                        hedef = analyze_screen(kare, vivid)
+                except Exception as e:
+                    m.log_error("ekran analizi: " + repr(e))
+                with self.lock:
+                    yum = float(self.settings.get("ekran_yumusaklik", 0.5))
+                    yerlesim = dict(self.settings.get("cihaz_yerlesimi", {}))
+                alpha = 0.6 - 0.5 * min(1.0, max(0.0, yum))
+                renk = {}
+                for r in ROLES:
+                    sm = smooth.setdefault(r, Smoother(alpha))
+                    sm.alpha = alpha
+                    c = sm.step(hedef[r])
+                    renk[r] = c if c is not None else m.hex_to_rgb(target)  # renk yoksa tema rengi
+                tipler = {d.name: getattr(getattr(d, "type", None), "name", None) for d in client.devices}
+
+                out_fn = (lambda name, cal, renk=renk, tipler=tipler, yerlesim=yerlesim:
+                          m.calibrate(renk[device_role(name, tipler.get(name), yerlesim)], cal))
+                roller = {r: m.rgb_to_hex(renk[r]) for r in ROLES}
+                preview = roller["genel"]
             with self.lock:
                 self.state["preview"] = preview
+                self.state["preview_roller"] = roller
             try:
-                results = m.apply_all(client, snap, out_fn=out_fn, scale=scale, log=False)
+                results = m.apply_all(client, snap, out_fn=out_fn, scale=scale, log=False, live=(mode != "sabit"))
                 bad = [r for r in results if r[2]]
                 if bad:
                     raise bad[0][2]
@@ -421,7 +468,12 @@ class LightEngine:
                 last_post = now
             if stop and mode == "sabit" and not fade:
                 break
-            time.sleep(1.0 / 24)
+            time.sleep(1.0 / 30 if mode == "ekran" else 1.0 / 24)
+        if cap is not None:
+            try:
+                cap.close()
+            except Exception:
+                pass
         try:
             client.disconnect()
         except Exception:

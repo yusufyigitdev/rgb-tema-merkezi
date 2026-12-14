@@ -40,7 +40,13 @@ def win(app):
     from PySide6.QtWidgets import QApplication
     calls = []
     app.connect = lambda retries=1, wait=2.0: C()
-    app.apply_all = lambda client, snap, out_fn=None, scale=None, log=True: [(d.name, (10, 20, 30), None) for d in DEVS]
+    outs = []
+
+    def fake_apply_all(client, snap, out_fn=None, scale=None, log=True, live=False):
+        if out_fn:  # out_fn sonuclarini kaydet: ekran modu testleri okur
+            outs.append({d.name: out_fn(d.name, None) for d in DEVS})
+        return [(d.name, (10, 20, 30), None) for d in DEVS]
+    app.apply_all = fake_apply_all
     app.get_brightness = lambda: 40
     app.km_status = lambda: None
     for fn in ("set_windows_accent", "set_wallpaper", "manual_switch", "set_taskbar_align", "set_transparency",
@@ -55,6 +61,7 @@ def win(app):
     app.GUI_SETTINGS["obj"] = s
     w = arayuz.MainWindow(app, s, None)
     w.show()
+    w.outs = outs
     yield w, calls, qapp
     w.close()
 
@@ -111,3 +118,55 @@ def test_ingilizce_metinler_eksiksiz(app):
     import arayuz
     for k, v in arayuz.EN_EXTRA.items():
         assert v and v != k or k in ("Mouse",), k
+
+
+class SahteYakalayici:
+    son = None
+
+    def __init__(self, width=64, height=36):
+        import numpy as np
+        self.backend = "sahte"
+        self.closed = False
+        self.kare = np.zeros((36, 64, 3), dtype=np.uint8)
+        self.kare[:, :, 0] = 255
+        SahteYakalayici.son = self
+
+    def grab(self):
+        return self.kare
+
+    def close(self):
+        self.closed = True
+
+
+def test_ekran_modu_isiklara_ekran_rengini_yollar(win, monkeypatch):
+    import ekran_yakalama
+    w, calls, qapp = win
+    monkeypatch.setattr(ekran_yakalama, "Capturer", SahteYakalayici)
+    monkeypatch.setattr(w.m, "calibrate", lambda rgb, cal: tuple(rgb))  # kalibrasyon bu testin konusu degil
+    w.set_mode("ekran")
+    pump(qapp, 600)
+    r, g, b = w.outs[-1]["Razer Blackwidow V4 X"]
+    assert r > g and r > b
+    assert w.engine.get("ekran_backend") == "sahte"
+    rol = w.engine.get("preview_roller")
+    assert set(rol) == {"genel", "alt", "sag_alt"}
+
+
+def test_ekran_modundan_cikinca_yakalama_kapanir(win, monkeypatch):
+    import ekran_yakalama
+    w, calls, qapp = win
+    monkeypatch.setattr(ekran_yakalama, "Capturer", SahteYakalayici)
+    w.set_mode("ekran")
+    pump(qapp, 400)
+    assert SahteYakalayici.son is not None and not SahteYakalayici.son.closed
+    w.set_mode("sabit")
+    pump(qapp, 400)
+    assert SahteYakalayici.son.closed is True
+
+
+def test_diger_modlarda_onizleme_rolleri_ayni_renk(win):
+    w, calls, qapp = win
+    w.set_mode("nefes")
+    pump(qapp, 300)
+    rol = w.engine.get("preview_roller")
+    assert len(set(rol.values())) == 1
