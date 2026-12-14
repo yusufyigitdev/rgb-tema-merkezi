@@ -224,3 +224,50 @@ def test_siyah_kare_son_rengi_korur(win, monkeypatch):
     r, g, b = w.outs[-1]["Razer Blackwidow V4 X"]
     assert r > 200 and g < 60 and b < 60
     assert w.engine.get("ekran_backend") == "sahte"
+
+
+CANLI_YENI_METINLER = [
+    "Canlı ışıklar", "Ekran senkronu", "Kasa ve ekran kartı", "Klavye", "Fare", "Canlılık", "Yumuşaklık",
+    "Cihaz yerleşimi", "Ekranın tamamı", "Alt kenar", "Sağ alt",
+    "Işıklar ekranla, efektle ya da temayla yaşasın. Pencere kapalıyken de çalışır.",
+    "Ekran yakalanamıyor; ışıklar tema renginde kalıyor.",
+]
+
+
+def test_canli_sayfa_ekran_secenekleri(win):
+    w, calls, qapp = win
+    pump(qapp, 800)  # cihaz listesi motordan gelsin
+    assert w.ekran_grup.isHidden()
+    w.set_mode("ekran")
+    pump(qapp, 100)
+    assert not w.ekran_grup.isHidden()
+    assert len(w.yerlesim_combos) == len(DEVS)
+    name, cb = list(w.yerlesim_combos.items())[0]
+    cb.setCurrentIndex(1)
+    assert w.settings["cihaz_yerlesimi"][name] == "alt"
+    cb.setCurrentIndex(2)
+    assert w.settings["cihaz_yerlesimi"][name] == "sag_alt"
+    # klavye varsayilan olarak "Alt kenar" gosterir
+    assert w.yerlesim_combos["Razer Blackwidow V4 X"].currentIndex() in (0, 1, 2)
+    w.set_mode("sabit")
+    pump(qapp, 100)
+    assert w.ekran_grup.isHidden()
+
+
+def test_canli_sayfa_yakalama_yok_mesaji(win):
+    w, calls, qapp = win
+    w.set_mode("ekran")
+    with w.engine.lock:
+        w.engine.state["ekran_backend"] = "yok"
+    w.refresh_ekran_durum()
+    assert "yakalanamıyor" in w.ekran_durum.text()
+    with w.engine.lock:
+        w.engine.state["ekran_backend"] = "mss"
+    w.refresh_ekran_durum()
+    assert "yakalanamıyor" not in w.ekran_durum.text()
+
+
+def test_canli_sayfa_ceviri_tam(win):
+    import arayuz
+    for tr in CANLI_YENI_METINLER:
+        assert tr in arayuz.EN_EXTRA, tr

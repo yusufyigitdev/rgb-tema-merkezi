@@ -92,6 +92,16 @@ EN_EXTRA = {
     "Önce Windows'ta istediğin gibi ayarla, sonra kaydet.": "Set it up in Windows first, then save.",
     "Özel renk": "Custom color", "Üçüncü taraf bileşenler": "Third-party components", "İndir": "Download",
     "Şimdikini kullan": "Use current", "Şu an: ": "Now: ", "Renk seç": "Pick color", "Temalar": "Themes",
+    "Canlı ışıklar": "Live lights", "Ekran senkronu": "Screen sync", "Kasa ve ekran kartı": "Case and graphics card",
+    "Fare": "Mouse", "Canlılık": "Vividness", "Yumuşaklık": "Smoothness",
+    "Cihaz yerleşimi": "Device placement", "Ekranın tamamı": "Whole screen", "Alt kenar": "Bottom edge",
+    "Sağ alt": "Bottom right",
+    "Işıklar ekranla, efektle ya da temayla yaşasın. Pencere kapalıyken de çalışır.":
+        "Let your lights follow the screen, an effect or your theme. Works even when the window is closed.",
+    "Ekran yakalanamıyor; ışıklar tema renginde kalıyor.": "The screen can't be captured; lights stay on the theme color.",
+    "Ekran renklerini daha doygun yapar.": "Makes screen colors more saturated.",
+    "Yüksekse renk geçişleri daha yavaş ve yumuşak olur.": "Higher values make color changes slower and smoother.",
+    "Her cihaz ekranın hangi bölgesini izlesin?": "Which part of the screen should each device follow?",
     "Işık efektleri": "Lighting effects", "Windows görünümü": "Windows appearance", "Kişiselleştirme Merkezi": "Personalization Center",
     "Ekran kartı": "Graphics card", "Klavye": "Keyboard", "Mouse": "Mouse", "Kulaklık": "Headset", "Bellek": "Memory",
     "Anakart · fanlar": "Motherboard · fans", "Gece ışığı": "Night light", "Hız": "Speed", "Efekt": "Effect",
@@ -773,7 +783,7 @@ class MainWindow(FluentWindow):
         self.p_devices = self.build_devices()
         self.p_settings = self.build_settings()
         self.addSubInterface(self.p_themes, FIF.PALETTE, T("Temalar"))
-        self.addSubInterface(self.p_effects, FIF.BRIGHTNESS, T("Işık efektleri"))
+        self.addSubInterface(self.p_effects, FIF.BRIGHTNESS, T("Canlı ışıklar"))
         self.addSubInterface(self.p_windows, FIF.BRUSH, T("Windows görünümü"))
         self.addSubInterface(self.p_auto, FIF.DATE_TIME, T("Otomatik ve açılış"))
         self.addSubInterface(self.p_devices, FIF.IOT, T("Cihazlar"))
@@ -1097,19 +1107,31 @@ class MainWindow(FluentWindow):
     # ================================================================== EFEKTLER
     def build_effects(self):
         m, T, s = self.m, self.T, self.settings
-        pg = Page("efektler", T("Işık efektleri"),
-                  T("Efektler program açıkken çalışır. Program kapanınca ışıklar seçili renkte sabit kalır."))
+        pg = Page("efektler", T("Canlı ışıklar"),
+                  T("Işıklar ekranla, efektle ya da temayla yaşasın. Pencere kapalıyken de çalışır."))
         prev = CardWidget(pg.view)
         pl = QVBoxLayout(prev)
         pl.setContentsMargins(16, 16, 16, 16)
         pl.addWidget(StrongBodyLabel(T("Canlı önizleme")))
         pl.addSpacing(8)
-        pl.addWidget(GlowPreview(lambda: self.engine.get("preview"), prev, height=110))
+        sw = QHBoxLayout()
+        sw.setSpacing(12)
+        for role, text in (("genel", "Kasa ve ekran kartı"), ("alt", "Klavye"), ("sag_alt", "Fare")):
+            col = QVBoxLayout()
+            col.setSpacing(4)
+            col.addWidget(GlowPreview(lambda r=role: self.engine.get("preview_roller").get(r, "#000000"),
+                                      prev, height=84))
+            lab = CaptionLabel(T(text))
+            lab.setAlignment(Qt.AlignCenter)
+            col.addWidget(lab)
+            sw.addLayout(col, 1)
+        pl.addLayout(sw)
         pg.add(prev, 22)
 
         g = pg.section(T("Efekt"))
         seg = SegmentedWidget()
-        for key, text in (("sabit", "Sabit"), ("nefes", "Nefes"), ("dongu", "Renk döngüsü")):
+        for key, text in (("sabit", "Sabit"), ("nefes", "Nefes"), ("dongu", "Renk döngüsü"),
+                          ("ekran", "Ekran senkronu")):
             seg.addItem(key, T(text), onClick=lambda k=key: self.set_mode(k))
         seg.setCurrentItem(s.get("efekt", "sabit"))
         g.addSettingCard(card_with(FIF.SYNC, T("Efekt türü"),
@@ -1124,6 +1146,34 @@ class MainWindow(FluentWindow):
             s["efekt_hiz"] = v / 100.0
         hiz.valueChanged.connect(on_hiz)
         g.addSettingCard(card_with(FIF.SPEED_HIGH, T("Hız"), T("yavaş ← → hızlı"), [hiz]))
+
+        # Ekran senkronu ayarlari: yalnizca ekran modunda gorunur
+        eg = pg.section(T("Ekran senkronu"))
+        self.ekran_grup = eg
+        for key, varsayilan, ad, aciklama in (
+                ("ekran_canlilik", 0.6, "Canlılık", "Ekran renklerini daha doygun yapar."),
+                ("ekran_yumusaklik", 0.5, "Yumuşaklık", "Yüksekse renk geçişleri daha yavaş ve yumuşak olur.")):
+            sl = Slider(Qt.Horizontal)
+            sl.setRange(0, 100)
+            sl.setFixedWidth(260)
+            sl.setValue(int(round(float(s.get(key, varsayilan)) * 100)))
+
+            def on_sl(v, key=key):
+                with self.engine.lock:
+                    s[key] = v / 100.0
+                self.engine.request()
+            sl.valueChanged.connect(on_sl)
+            sl.sliderReleased.connect(self.save)
+            eg.addSettingCard(card_with(FIF.PALETTE if key == "ekran_canlilik" else FIF.SPEED_OFF,
+                                        T(ad), T(aciklama), [sl]))
+        self.ekran_durum = CaptionLabel("")
+        self.ekran_durum.setWordWrap(True)
+        eg.layout().addWidget(self.ekran_durum)
+        self.yerlesim_combos = {}
+        self.yerlesim_card = None
+        self.rebuild_yerlesim()
+        eg.setVisible(s.get("efekt", "sabit") == "ekran")
+        self.refresh_ekran_durum()
 
         g = pg.section(T("Parlaklık"))
         gp_lbl = BodyLabel("")
@@ -1176,6 +1226,52 @@ class MainWindow(FluentWindow):
             self.settings["efekt"] = mode
         self.engine.set(mode=mode)
         self.refresh_all()
+        self.refresh_ekran_durum()
+
+    def refresh_ekran_durum(self):
+        """Ekran senkronu grubunu moda gore goster/gizle; yakalama durumunu yaz."""
+        if not hasattr(self, "ekran_grup"):
+            return
+        T = self.T
+        ekran = self.settings.get("efekt", "sabit") == "ekran"
+        self.ekran_grup.setVisible(ekran)
+        yok = ekran and self.engine.get("ekran_backend") == "yok"
+        self.ekran_durum.setText(T("Ekran yakalanamıyor; ışıklar tema renginde kalıyor.") if yok else "")
+        self.ekran_durum.setVisible(yok)
+
+    def rebuild_yerlesim(self):
+        """Cihaz yerlesimi acilir kutusunu cihaz listesine gore yeniden kurar."""
+        if not hasattr(self, "ekran_grup"):
+            return
+        T, s = self.T, self.settings
+        card = self.yerlesim_card
+        if card is None:
+            card = ExpandGroupSettingCard(FIF.IOT, T("Cihaz yerleşimi"),
+                                          T("Her cihaz ekranın hangi bölgesini izlesin?"))
+            self.ekran_grup.addSettingCard(card)
+            self.yerlesim_card = card
+        for w in list(card.widgets):
+            card.removeGroupWidget(w)
+            w.deleteLater()
+        self.yerlesim_combos = {}
+        etiket = (("genel", "Ekranın tamamı"), ("alt", "Alt kenar"), ("sag_alt", "Sağ alt"))
+        for d in self.devices:
+            tip = getattr(getattr(d, "type", None), "name", None)
+            with self.engine.lock:
+                rol = device_role(d.name, tip, s.get("cihaz_yerlesimi", {}))
+            cb = ComboBox()
+            cb.addItems([T(x) for _, x in etiket])
+            cb.setCurrentIndex([r for r, _ in etiket].index(rol))
+            cb.setMinimumWidth(170)
+
+            def on_cb(i, name=d.name):
+                with self.engine.lock:
+                    s.setdefault("cihaz_yerlesimi", {})[name] = etiket[i][0]
+                self.save()
+                self.engine.request()
+            cb.currentIndexChanged.connect(on_cb)
+            self.yerlesim_combos[d.name] = cb
+            card.addGroupWidget(Row(d.name, [cb]))
 
     # ================================================================== WINDOWS
     def build_windows(self):
@@ -1651,6 +1747,7 @@ class MainWindow(FluentWindow):
         return w
 
     def build_device_tabs(self):
+        self.rebuild_yerlesim()
         if not hasattr(self, "dev_stack"):
             return
         m, T, s = self.m, self.T, self.settings
@@ -1912,7 +2009,7 @@ class MainWindow(FluentWindow):
         m, T, s = self.m, self.T, self.settings
         name = s.get("tema")
         self.hero_name.setText(m.T(m.tr_ad(name)) if name else s["hedef"])
-        eff = {"sabit": "Sabit", "nefes": "Nefes", "dongu": "Renk döngüsü"}.get(s.get("efekt", "sabit"), "Sabit")
+        eff = {"sabit": "Sabit", "nefes": "Nefes", "dongu": "Renk döngüsü", "ekran": "Ekran senkronu"}.get(s.get("efekt", "sabit"), "Sabit")
         lvl = 0 if s.get("isiklar_kapali") else int(round(m.master_scale(s) * 100))
         self.hero_meta.setText("{}: {}   ·   {}: {}".format(T("Efekt"), T(eff), T("Işık"), self.pct(lvl)))
         self.off_btn.setText(T("Işıkları aç") if s.get("isiklar_kapali") else T("Işıkları kapat"))
@@ -1945,6 +2042,7 @@ class MainWindow(FluentWindow):
             pass
         ok = self.engine.get("connected")
         self.hero_dot.set_ok(ok)
+        self.refresh_ekran_durum()
         if ok:
             n = len(self.devices)
             self.hero_conn.setText(T("Işıklar bağlı · {} cihaz").format(n))
