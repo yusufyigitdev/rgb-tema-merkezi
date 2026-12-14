@@ -6,7 +6,6 @@ islemleri ana programdadir (rgb_tema_merkezi.pyw); bu dosya yalnizca gorunen yuz
 run(m) cagrilir; m ana programin modulu.
 """
 import json
-import math
 import os
 import queue
 import sys
@@ -24,6 +23,8 @@ from qfluentwidgets import (Action, BodyLabel, CaptionLabel, CardWidget, ColorDi
                             SegmentedWidget, SettingCard, SettingCardGroup, Slider, SplashScreen,
                             StrongBodyLabel, SubtitleLabel, SwitchButton, SystemThemeListener, Theme,
                             TitleLabel, TransparentPushButton, isDarkTheme, setTheme, setThemeColor)
+
+from isik_motoru import breathe_level, cycle_colors
 
 # Yeni arayuzun Ingilizce metinleri (ana programdaki EN sozlugune eklenir)
 EN_EXTRA = {
@@ -379,19 +380,13 @@ class LightEngine:
                         save_at = now + 4.0
                     last_static = now
             elif mode == "nefes":
-                period = 9.0 - 7.0 * hiz
-                f = 0.18 + 0.82 * (0.5 - 0.5 * math.cos(2 * math.pi * (now - t0) / period))
+                f = breathe_level(now - t0, hiz)
                 scale *= f
                 out_fn = None
                 preview = mix(dark_bg, target, f)
             else:  # renk dongusu
                 cols = [t[1] for t in m.all_themes(snap)]
-                seg = 9.0 - 6.5 * hiz
-                pos = ((now - t0) / seg) % len(cols)
-                i = int(pos)
-                frac = pos - i
-                s = 0.0 if frac < 0.35 else ease((frac - 0.35) / 0.65)
-                a, b = cols[i], cols[(i + 1) % len(cols)]
+                a, b, s = cycle_colors(now - t0, hiz, cols)
 
                 def out_fn(name, cal, a=a, b=b, s=s):
                     return m.lerp_rgb(m.color_out(snap, name, a), m.color_out(snap, name, b), s)

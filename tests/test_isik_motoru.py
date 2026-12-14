@@ -1,0 +1,36 @@
+import numpy as np
+from isik_motoru import analyze_screen, device_role, Smoother, breathe_level, cycle_colors
+
+def test_kirmizi_ekran_kirmizi_isik():
+    img = np.zeros((36, 64, 3), np.uint8); img[..., 0] = 200
+    out = analyze_screen(img, vivid=0.0)
+    assert out["genel"][0] > 150 and out["genel"][1] < 30 and out["genel"][2] < 30
+
+def test_alt_kenar_klavyeye():
+    img = np.zeros((36, 64, 3), np.uint8); img[27:, :, 2] = 220   # alt %25 mavi
+    out = analyze_screen(img, vivid=0.0)
+    assert out["alt"][2] > 180 and out["alt"][0] < 30
+
+def test_siyah_kare_son_rengi_korur():
+    out = analyze_screen(np.zeros((36, 64, 3), np.uint8), vivid=0.5)
+    s = Smoother(0.5); s.step((10, 20, 30))
+    assert out["genel"] is None and s.step(out["genel"]) == (10, 20, 30)
+
+def test_karanlik_sahne_tamamen_sonmez():
+    img = np.full((36, 64, 3), 3, np.uint8); img[..., 0] = 9
+    assert max(analyze_screen(img, vivid=0.5, floor=0.06)["genel"]) >= 15
+
+def test_yumusatma_kirpismaz():
+    s = Smoother(0.25); s.step((0, 0, 0))
+    assert s.step((255, 255, 255))[0] < 100
+
+def test_cihaz_rolleri():
+    assert device_role("Razer Blackwidow V4 X", "KEYBOARD", {}) == "alt"
+    assert device_role("Logitech G203 Lightsync", None, {}) == "sag_alt"
+    assert device_role("MSI B550M PRO-VDH (MS-7C95)", "MOTHERBOARD", {}) == "genel"
+    assert device_role("Razer Blackwidow V4 X", "KEYBOARD", {"Razer Blackwidow V4 X": "genel"}) == "genel"
+
+def test_nefes_ve_dongu_eski_formul():
+    assert abs(breathe_level(0.0, 0.5) - 0.18) < 1e-6
+    a, b, f = cycle_colors(0.0, 0.5, ["#FF0000", "#00FF00"])
+    assert (a, b, f) == ("#FF0000", "#00FF00", 0.0)
