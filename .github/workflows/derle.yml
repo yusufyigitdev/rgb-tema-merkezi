@@ -166,6 +166,9 @@ jobs:
             **İndir:** kurmak için `RGB-Tema-Merkezi-${{ steps.surum.outputs.surum }}-kurulum.exe`, kurulumsuz kullanmak için `…-tasinabilir.zip`.
 
             OpenRGB programla birlikte gelir, ayrıca kurmana gerek yok. Kurulumdaki "PawnIO sürücüsünü kur" kutusu anakart, RAM ve fan ışıkları içindir.
+
+            `…-magaza.msix` yalnızca Microsoft Store gönderimi içindir; doğrudan kurulmaz.
           files: |
             dist/*.zip
             dist/*kurulum.exe
+            dist/*.msix

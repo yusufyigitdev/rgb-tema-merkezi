@@ -48,8 +48,5 @@ Note: light control requires the free OpenRGB app (openrgb.org).
 
 **Keywords:** RGB, OpenRGB, theme, lighting, accent color, wallpaper, dark mode, Razer, Corsair
 
-## Fiyat önerisi
-2,99 USD (Türkiye fiyatını Store yerel fiyat katmanından otomatik verir). 7 günlük ücretsiz deneme açılabilir.
-
-## Gizlilik politikası
-Program hiçbir veri toplamaz ve internete bağlanmaz (yalnızca kullanıcı "OpenRGB'yi indir" veya "Destek ol" bağlantısına tıklarsa tarayıcı açılır). Ayarlar yalnızca kullanıcının bilgisayarında saklanır.
+## Fiyat
+Ücretsiz (Free). Açık kaynak ve GitHub'da ücretsiz olduğu için Store'da ücret alınamaz (politika 10.8.7).
