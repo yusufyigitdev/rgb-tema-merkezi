@@ -1,3 +1,5 @@
+import math
+
 import numpy as np
 from isik_motoru import analyze_screen, device_role, Smoother, breathe_level, cycle_colors
 
@@ -18,7 +20,7 @@ def test_siyah_kare_son_rengi_korur():
 
 def test_karanlik_sahne_tamamen_sonmez():
     img = np.full((36, 64, 3), 3, np.uint8); img[..., 0] = 9
-    assert max(analyze_screen(img, vivid=0.5, floor=0.06)["genel"]) >= 15
+    assert max(analyze_screen(img, vivid=0.5, floor=0.06)["genel"]) >= math.ceil(0.06 * 255)
 
 def test_yumusatma_kirpismaz():
     s = Smoother(0.25); s.step((0, 0, 0))
@@ -34,3 +36,20 @@ def test_nefes_ve_dongu_eski_formul():
     assert abs(breathe_level(0.0, 0.5) - 0.18) < 1e-6
     a, b, f = cycle_colors(0.0, 0.5, ["#FF0000", "#00FF00"])
     assert (a, b, f) == ("#FF0000", "#00FF00", 0.0)
+
+def test_siyah_bant_olu_degil_taban_alir():
+    img = np.zeros((36, 64, 3), np.uint8); img[:27] = 200
+    out = analyze_screen(img, vivid=0.0)
+    assert out["alt"] is not None and max(out["alt"]) >= math.ceil(0.06 * 255)
+
+def test_tam_siyah_tum_roller_none():
+    out = analyze_screen(np.zeros((36, 64, 3), np.uint8), vivid=0.0)
+    assert all(v is None for v in out.values())
+
+def test_sag_alt_ceyrek():
+    img = np.zeros((36, 64, 3), np.uint8); img[18:, 32:, 1] = 220
+    out = analyze_screen(img, vivid=0.0)
+    assert out["sag_alt"][1] > 180 and out["sag_alt"][0] < 30
+
+def test_gecersiz_yerlesim_otomatige_doner():
+    assert device_role("Razer Blackwidow V4 X", "KEYBOARD", {"Razer Blackwidow V4 X": "bozuk"}) == "alt"

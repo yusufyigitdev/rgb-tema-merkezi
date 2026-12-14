@@ -33,7 +33,7 @@ def cycle_colors(t, speed, colors):
 
 def device_role(name, dev_type, layout):
     """Cihazin ekran bolgesi rolu: once kullanici yerlesimi, sonra tur, sonra isim."""
-    if name in layout:
+    if layout.get(name) in ROLES:
         return layout[name]
     kind = (dev_type or "").upper()
     if kind == "KEYBOARD":
@@ -50,8 +50,6 @@ def device_role(name, dev_type, layout):
 
 def _region_color(reg, vivid, floor):
     px = reg.reshape(-1, 3).astype(np.float32)
-    if px.max() < 4:  # tamamen siyah: DRM / bos kare, arayan son rengi korusun
-        return None
     mx, mn = px.max(axis=1), px.min(axis=1)
     w = (mx - mn) / 255.0 + 0.02  # doygun pikseller daha agir
     mean = (px * w[:, None]).sum(axis=0) / w.sum()
@@ -66,6 +64,8 @@ def _region_color(reg, vivid, floor):
 
 def analyze_screen(img, vivid, floor=0.06):
     """img HxWx3 uint8 RGB -> rol basina (r, g, b) ya da None (siyah kare)."""
+    if img.max() < 4:  # tum kare siyah: DRM / bos kare, arayan son rengi korusun
+        return {k: None for k in ROLES}
     h, w = img.shape[:2]
     regions = {
         "genel": img,
