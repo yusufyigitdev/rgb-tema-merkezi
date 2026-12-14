@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.8.1"
+VERSION = "1.8.2"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1267,10 +1267,6 @@ def connect(retries=1, wait=2.0):
 
 def prepare_device(dev):
     """Cihazi tek renk verilebilecek moda al (Direct > Static > Custom)."""
-    if vendor_owner(getattr(dev, "name", ""), active_vendors()) is not None:
-        _vendor_skipped.add(getattr(dev, "name", ""))
-        return None  # ureticinin programi yonetiyor: moduna dokunma
-    _vendor_skipped.discard(getattr(dev, "name", ""))
     names = [m.name.lower() for m in dev.modes]
     for wanted in ("direct", "static", "custom"):
         if wanted in names:
@@ -1497,7 +1493,6 @@ CHROMA_APP = {
     "category": "application",
 }
 BRIDGES = {}  # anahtar -> bu surecteki kopru
-_vendor_skipped = set()  # uretici programi yonettigi icin moduna dokunulmayan cihazlar
 _vendor_cache = {}
 _running_cache = {"t": 0.0, "v": set()}
 
@@ -2082,16 +2077,15 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
         out = tuple(int(round(max(0, min(255, v * scale)))) for v in out)
         owner = vendor_owner(dev.name, active)
         if owner is not None:
-            # Ureticinin programi yonetiyor: rengi onun kanalindan gonder (bu surecte kopru yoksa
-            # arka plan yardimcisi gonderir); OpenRGB ile dokunma
+            # Ureticinin programi acik: ayni rengi onun kanalindan da gonder (bu surecte kopru yoksa
+            # arka plan yardimcisi gonderir). OpenRGB ile de yazmaya devam ediyoruz: Synapse'in
+            # yeni surumu Chroma rengini klavyeye uygulamadi ve klavye fabrika efektinde kaldi.
+            # Iki yoldan da ayni renk gidince hangisi kazanirsa kazansin sonuc dogru olur.
             bridge = BRIDGES.get(owner.key)
             if bridge is not None and owner.key not in vendor_sent:
                 bridge.set_color(out)
                 vendor_sent.add(owner.key)
-            results.append((dev.name, out, None))
-            continue
-        if prepare or dev.name in _vendor_skipped:
-            # ureticinin programi kapandi: cihaz artik bizde, rengi alabilecegi moda gecir
+        if prepare:
             prepare_device(dev)
         try:
             send_device_color(dev, out, cal)

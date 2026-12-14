@@ -118,29 +118,15 @@ def test_uretici_varken_o_markaya_openrgb_ile_yazilmaz(app, monkeypatch):
     s = {"hedef": "#A8E6FF", "cihazlar": {}}
     res = app.apply_all(Cl, s)
     razer, logi, msi, asus = Cl.devices
-    assert razer.got == [] and logi.got == []  # ureticinin programi yonetiyor
-    assert msi.got and asus.got  # Armoury Crate yok: ASUS ekran karti OpenRGB ile
+    # ayni renk hem ureticinin programina hem OpenRGB ile cihaza gider
+    assert razer.got and logi.got and msi.got and asus.got
     assert len(rz.sent) == 1 and len(lg.sent) == 1 and all(e is None for _, _, e in res)
-    assert app.prepare_device(razer) is None
 
-    # ayar kapatilinca eskisi gibi OpenRGB ile yazilir
+    # ayar kapatilinca ureticinin programina gonderilmez
     s["uyumlu_mod"] = False
     app.reset_vendor_cache()
     app.apply_all(Cl, s)
-    assert razer.got and logi.got
-
-
-def test_kopru_bozulursa_openrgbye_donulur(app, monkeypatch):
-    monkeypatch.setattr(app.RazerBridge, "available", classmethod(lambda c: True))
-    app.reset_vendor_cache()
-    b = FakeBridge()
-    b.broken = True
-    monkeypatch.setitem(app.BRIDGES, "razer", b)
-
-    class Cl:
-        devices = [Dev("Razer BlackWidow V4 X")]
-    app.apply_all(Cl, {"hedef": "#A8E6FF", "cihazlar": {}})
-    assert Cl.devices[0].got and not b.sent
+    assert len(rz.sent) == 1
 
 
 def test_openrgbnin_gormedigi_cihazlara_da_gonderilir(app, monkeypatch):
@@ -324,30 +310,3 @@ def test_synapse_kapaliyken_kanal_acik_olsa_da_openrgb_kullanilir(app, chroma, m
     assert app.RazerBridge.available()
 
 
-def test_uretici_kapaninca_cihaz_yeniden_hazirlanir(app, monkeypatch):
-    class Mode:
-        name = "Direct"
-
-    class D(Dev):
-        def __init__(self, name):
-            super().__init__(name)
-            self.modes = [Mode()]
-            self.mode_set = 0
-
-        def set_mode(self, m):
-            self.mode_set += 1
-    on = {"v": True}
-    monkeypatch.setattr(app.RazerBridge, "available", classmethod(lambda c: on["v"]))
-    for cls in app.VENDORS[1:]:
-        monkeypatch.setattr(cls, "available", classmethod(lambda c: False))
-    app.reset_vendor_cache()
-    monkeypatch.setitem(app.BRIDGES, "razer", FakeBridge())
-    kb = D("Razer BlackWidow V4 X")
-    assert app.prepare_device(kb) is None and kb.mode_set == 0
-
-    class Cl:
-        devices = [kb]
-    on["v"] = False  # Synapse kapandi
-    app.reset_vendor_cache()
-    app.apply_all(Cl, {"hedef": "#A8E6FF", "cihazlar": {}})
-    assert kb.mode_set == 1 and kb.got
