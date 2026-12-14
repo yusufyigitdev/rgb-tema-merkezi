@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.7.0"
+VERSION = "1.8.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1924,6 +1924,46 @@ class SteelSeriesBridge(VendorBridge):
 
     def _close(self):
         self._post("stop_game", {"game": SS_GAME})
+
+
+# ----------------------------------------------------------------------------
+# Windows Dinamik Aydinlatma (Windows 11)
+# HID LampArray standardini destekleyen cihazlar (marka fark etmez) Windows'un kendi isik
+# sisteminden yonetilir. Paketsiz bir uygulama bunlari arka planda dogrudan kontrol edemez
+# (bunun icin Store paketi ve "com.microsoft.windows.lighting" uzantisi gerekir). Ama Windows'un
+# kendi ayari "Windows vurgu rengimi eslestir" acikken cihazlar vurgu rengiyle yanar; biz de her
+# temada vurgu rengini degistiriyoruz. Bu ayari acmak, cihazlari temaya baglamaya yeter.
+# ----------------------------------------------------------------------------
+K_LIGHTING = r"Software\Microsoft\Lighting"
+
+
+def dynamic_lighting_follows_theme():
+    """Dinamik Aydinlatma acik ve Windows vurgu rengini izliyor mu?"""
+    if sys.platform != "win32":
+        return False
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, K_LIGHTING) as k:
+            def val(name, default):
+                try:
+                    return int(winreg.QueryValueEx(k, name)[0])
+                except OSError:
+                    return default
+            # Windows bu degerleri ilk ayarlanana kadar yazmiyor; varsayilanlar ikisi de acik
+            return bool(val("AmbientLightingEnabled", 1)) and bool(val("UseSystemAccentColor", 1))
+    except OSError:
+        return True
+
+
+def set_dynamic_lighting_follow(on):
+    """Dinamik Aydinlatma'yi Windows vurgu rengine bagla ya da bagi coz (Ayarlar'daki anahtarlarin aynisi)."""
+    if sys.platform != "win32":
+        return
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, K_LIGHTING) as k:
+        if on:
+            winreg.SetValueEx(k, "AmbientLightingEnabled", 0, winreg.REG_DWORD, 1)
+        winreg.SetValueEx(k, "UseSystemAccentColor", 0, winreg.REG_DWORD, 1 if on else 0)
 
 
 VENDORS = (RazerBridge, LogitechBridge, AsusBridge, SteelSeriesBridge)

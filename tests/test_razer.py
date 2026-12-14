@@ -284,3 +284,30 @@ def test_cihaz_sahipligi(app):
     assert app.AsusBridge.owns("ASUS TUF Radeon RX 6700 XT Gaming OC")
     assert app.SteelSeriesBridge.owns("SteelSeries Apex 7")
     assert not app.AsusBridge.owns("MSI B550M PRO-VDH (MS-7C95)")
+
+
+def test_dinamik_aydinlatma_temaya_baglanir(app, monkeypatch):
+    import sys
+    import types
+    reg = {}
+
+    class Key:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+    w = types.SimpleNamespace(
+        HKEY_CURRENT_USER=1, REG_DWORD=4,
+        CreateKey=lambda root, path: Key(),
+        OpenKey=lambda root, path: Key(),
+        SetValueEx=lambda k, name, _r, _t, v: reg.__setitem__(name, v),
+        QueryValueEx=lambda k, name: (reg[name], 4) if name in reg else (_ for _ in ()).throw(OSError()))
+    monkeypatch.setitem(sys.modules, "winreg", w)
+    monkeypatch.setattr(app.sys, "platform", "win32")
+    assert app.dynamic_lighting_follows_theme()  # Windows varsayilani: acik
+    app.set_dynamic_lighting_follow(False)
+    assert reg == {"UseSystemAccentColor": 0} and not app.dynamic_lighting_follows_theme()
+    app.set_dynamic_lighting_follow(True)
+    assert reg == {"UseSystemAccentColor": 1, "AmbientLightingEnabled": 1}
+    assert app.dynamic_lighting_follows_theme()

@@ -30,6 +30,7 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 - Koyu/açık tema, şeffaflık, görev çubuğu hizası, duvar kâğıdı yerleşimi, monitör parlaklığı (DDC/CI)
 - Windows açılışında ışıkları pencere açmadan uygular
 - **Üretici uygulamalarıyla birlikte çalışır:** Razer Synapse, Logitech G HUB, ASUS Armoury Crate ya da SteelSeries GG kuruluysa o markanın cihazlarına renk, uygulamanın kendi resmi kanalından gönderilir; makroların, DPI ve tuş ayarların yerinde kalır. Diğer üretici programları için uyarı gösterir, istersen "kalsın" diyebilirsin
+- **Windows Dinamik Aydınlatma:** Windows 11'in ışık sistemini destekleyen her marka cihaz, tek anahtarla temanın Windows vurgu rengine bağlanır
 - Windows ayarlarını değiştirmeden önce yedek alır; tek tıkla eski haline döner
 
 ![Işık efektleri](ekran_goruntuleri/efekt.png)

@@ -26,6 +26,7 @@ One app for the lights, Windows Settings for the accent color, something else fo
 - Backs up your Windows settings first; one click restores them
 - Turkish and English interface (switch at the bottom-left)
 - **Works together with manufacturer apps:** if Razer Synapse, Logitech G HUB, ASUS Armoury Crate or SteelSeries GG is installed, that brand's devices get their color through the app's own official channel, so your macros, DPI and key settings stay. Other manufacturer apps get a warning you can dismiss
+- **Windows Dynamic Lighting:** any brand of device that supports Windows 11's lighting system can be linked to the theme's Windows accent color with one switch
 
 ## Install
 

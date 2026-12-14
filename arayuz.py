@@ -110,10 +110,17 @@ EN_EXTRA = {
         "this app switches the lights to its own colors; they may sometimes revert. If you use its other features (macros, keys, DPI) keep it; otherwise you can uninstall it.",
     "Üretici uygulamaları": "Manufacturer apps",
     "Üretici uygulamalarıyla birlikte çalış": "Work together with manufacturer apps",
-    "Razer Synapse, Logitech G HUB, ASUS Armoury Crate ve SteelSeries GG açıksa o markanın cihazlarına renk, uygulamanın kendi resmi kanalından gönderilir; makro, DPI ve tuş ayarların yerinde kalır.":
-        "If Razer Synapse, Logitech G HUB, ASUS Armoury Crate or SteelSeries GG is running, that brand's devices get their color through the app's own official channel; your macros, DPI and key settings stay.",
-    "Birlikte çalışılıyor: {}": "Working together with: {}",
-    "Açık üretici uygulaması yok; tüm cihazlar OpenRGB ile yönetiliyor": "No manufacturer app running; all devices are controlled through OpenRGB",
+    "Synapse, G HUB, Armoury Crate ve SteelSeries GG silinmeden, onların kanalından renk gönderilir":
+        "Synapse, G HUB, Armoury Crate and SteelSeries GG stay installed; color goes through their channel",
+    "Şu an birlikte çalışılıyor: {}": "Currently working together with: {}",
+    "Windows Dinamik Aydınlatma": "Windows Dynamic Lighting",
+    "Dinamik Aydınlatma cihazlarını temaya bağla": "Link Dynamic Lighting devices to the theme",
+    "Bunu destekleyen her marka cihaz, temanın Windows vurgu rengiyle yanar":
+        "Any brand of device that supports it lights up in the theme's Windows accent color",
+    "Ayarları aç": "Open settings",
+    "Ayar değiştirilemedi.": "The setting could not be changed.",
+    "Bunun için \"Tema seçince Windows vurgu rengini de değiştir\" açık olmalı (Temalar sayfası).":
+        "This needs \"Also change the Windows accent color\" turned on (Themes page).",
     "Gösterilmeyen uyarıları geri getir": "Bring back hidden warnings",
     "Geri getir": "Restore",
     "Uyarılar geri getirildi.": "Warnings restored.",
@@ -1521,10 +1528,10 @@ class MainWindow(FluentWindow):
             self.m.reset_vendor_cache()
             self.engine.request()
             QTimer.singleShot(400, self.refresh_coop)
-        self.coop_status = CaptionLabel("")
-        g2.addSettingCard(card_with(FIF.LINK, T("Üretici uygulamalarıyla birlikte çalış"),
-                                    T("Razer Synapse, Logitech G HUB, ASUS Armoury Crate ve SteelSeries GG açıksa o markanın cihazlarına renk, uygulamanın kendi resmi kanalından gönderilir; makro, DPI ve tuş ayarların yerinde kalır."),
-                                    [self.coop_status, switch(self.settings.get("uyumlu_mod", True), coop, self.m)]))
+        self.coop_card = card_with(FIF.LINK, T("Üretici uygulamalarıyla birlikte çalış"),
+                                   T("Synapse, G HUB, Armoury Crate ve SteelSeries GG silinmeden, onların kanalından renk gönderilir"),
+                                   [switch(self.settings.get("uyumlu_mod", True), coop, self.m)])
+        g2.addSettingCard(self.coop_card)
 
         def restore():
             with self.engine.lock:
@@ -1535,6 +1542,21 @@ class MainWindow(FluentWindow):
         rb = PushButton(T("Geri getir"))
         rb.clicked.connect(restore)
         g2.addSettingCard(card_with(FIF.HISTORY, T("Gösterilmeyen uyarıları geri getir"), None, [rb]))
+        g3 = pg.section(T("Windows Dinamik Aydınlatma"))
+
+        def dl(v):
+            try:
+                self.m.set_dynamic_lighting_follow(bool(v))
+                if v and not self.settings.get("windows_renk", True):
+                    self.toast("Bunun için \"Tema seçince Windows vurgu rengini de değiştir\" açık olmalı (Temalar sayfası).", error=True)
+            except Exception as e:
+                self.m.log_error("dinamik aydinlatma: " + repr(e))
+                self.toast("Ayar değiştirilemedi.", error=True)
+        ob = PushButton(T("Ayarları aç"))
+        ob.clicked.connect(lambda: os.startfile("ms-settings:personalization-lighting"))
+        g3.addSettingCard(card_with(FIF.BRIGHTNESS, T("Dinamik Aydınlatma cihazlarını temaya bağla"),
+                                    T("Bunu destekleyen her marka cihaz, temanın Windows vurgu rengiyle yanar"),
+                                    [ob, switch(self.m.dynamic_lighting_follows_theme(), dl, self.m)]))
         QTimer.singleShot(1500, self.refresh_coop)
         self._coop_timer = QTimer(self)
         self._coop_timer.timeout.connect(self.refresh_coop)
@@ -1548,9 +1570,9 @@ class MainWindow(FluentWindow):
 
         def work():
             names = m.coop_status(self.settings) if self.settings.get("uyumlu_mod", True) else []
-            txt = T("Birlikte çalışılıyor: {}").format(", ".join(names)) if names else (
-                T("Açık üretici uygulaması yok; tüm cihazlar OpenRGB ile yönetiliyor") if self.settings.get("uyumlu_mod", True) else "")
-            self.bridge.call.emit(lambda: self.coop_status.setText(txt))
+            txt = T("Şu an birlikte çalışılıyor: {}").format(", ".join(names)) if names else \
+                T("Synapse, G HUB, Armoury Crate ve SteelSeries GG silinmeden, onların kanalından renk gönderilir")
+            self.bridge.call.emit(lambda: self.coop_card.setContent(txt))
         threading.Thread(target=work, daemon=True).start()
 
     def empty_devices(self):
