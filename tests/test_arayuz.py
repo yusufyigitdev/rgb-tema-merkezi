@@ -111,3 +111,13 @@ def test_ingilizce_metinler_eksiksiz(app):
     import arayuz
     for k, v in arayuz.EN_EXTRA.items():
         assert v and v != k or k in ("Mouse",), k
+
+
+def test_efekt_dugmesine_tiklamak_modu_degistirir_ve_kaydeder(win):
+    """Qt tiklama sinyali bool gonderir; dugme yine dogru modu secmeli ve kaydetmeli."""
+    w, calls, qapp = win
+    for mode in ("nefes", "dongu", "sabit"):
+        w.efekt_seg.items[mode].click()
+        pump(qapp, 100)
+        assert w.engine.get("mode") == mode
+        assert w.m.load_settings()["efekt"] == mode

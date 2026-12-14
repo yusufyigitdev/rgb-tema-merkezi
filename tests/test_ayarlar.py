@@ -87,3 +87,11 @@ def test_es_zamanli_yazma_gercekten_calisti(app):
     test_es_zamanli_yazma_dosyayi_bozmaz(app)
     s = app.load_settings()
     assert any(k.startswith("yazici_") for k in s)
+
+
+def test_artik_olmayan_efekt_modu_sabite_doner(app):
+    s = app.load_settings()
+    s["efekt"] = "ekran"  # 2.0 test surumunden kalan ayar
+    with open(app.SETTINGS_PATH, "w", encoding="utf-8") as f:
+        json.dump(s, f)
+    assert app.load_settings()["efekt"] == "sabit"

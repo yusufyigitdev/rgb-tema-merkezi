@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.9.0"
+VERSION = "2.0.1"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1210,6 +1210,8 @@ def _read_json(path):
 def _normalize_settings(data):
     data.setdefault("hedef", "#A8E6FF")
     data.setdefault("cihazlar", {})
+    if data.get("efekt", "sabit") not in ("sabit", "nefes", "dongu"):
+        data["efekt"] = "sabit"  # 2.0 test surumundeki "ekran" gibi artik olmayan modlar
     prof = data.setdefault("profiller", {})
     if not prof and data["cihazlar"] and data["hedef"] == "#834633":  # en eski surum
         import copy

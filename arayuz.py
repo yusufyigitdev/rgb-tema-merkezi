@@ -1054,8 +1054,9 @@ class MainWindow(FluentWindow):
         g = pg.section(T("Efekt"))
         seg = SegmentedWidget()
         for key, text in (("sabit", "Sabit"), ("nefes", "Nefes"), ("dongu", "Renk döngüsü")):
-            seg.addItem(key, T(text), onClick=lambda k=key: self.set_mode(k))
+            seg.addItem(key, T(text), onClick=lambda *_, k=key: self.set_mode(k))
         seg.setCurrentItem(s.get("efekt", "sabit"))
+        self.efekt_seg = seg
         g.addSettingCard(card_with(FIF.SYNC, T("Efekt türü"),
                                    T("Renk döngüsü hazır temaları ve kendi temalarını sırayla gezer."), [seg]))
         hiz = Slider(Qt.Horizontal)
@@ -1119,6 +1120,7 @@ class MainWindow(FluentWindow):
         with self.engine.lock:
             self.settings["efekt"] = mode
         self.engine.set(mode=mode)
+        self.save()
         self.refresh_all()
 
     # ================================================================== WINDOWS
@@ -1622,7 +1624,7 @@ class MainWindow(FluentWindow):
                 nm += " {}".format(seen[nm])
             panel = self.device_panel(dev)
             self.dev_stack.addWidget(panel)
-            self.dev_seg.addItem(dev.name, nm, onClick=lambda p=panel: self.dev_stack.setCurrentWidget(p))
+            self.dev_seg.addItem(dev.name, nm, onClick=lambda *_, p=panel: self.dev_stack.setCurrentWidget(p))
         key = cur if cur in self.dev_seg.items else self.devices[0].name
         self.dev_seg.setCurrentItem(key)
         idx = [d.name for d in self.devices].index(key)
