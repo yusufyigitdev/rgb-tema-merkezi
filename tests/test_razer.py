@@ -43,7 +43,7 @@ def chroma(app, monkeypatch):
             calls.append(("DELETE", self.path, None))
             self._ok({"result": 0})
 
-    srv = ThreadingHTTPServer(("localhost", 0), H)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     monkeypatch.setattr(app, "CHROMA_PORT", srv.server_port)
     monkeypatch.setenv("RGB_CHROMA_TEST", "1")

@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.6.1"
+VERSION = "1.6.2"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1553,9 +1553,16 @@ class ChromaBridge:
 
     def _req(self, method, url, body=None, timeout=2.0):
         import urllib.request
+        import urllib.parse
         data = json.dumps(body).encode("utf-8") if body is not None else None
+        # Synapse yalnizca "localhost" adini kabul ediyor; ama Windows'ta localhost once IPv6'yi
+        # deneyip her istekte saniyelerce bekletebiliyor. 127.0.0.1'e baglan, adi "localhost" gonder.
+        u = urllib.parse.urlsplit(url)
+        port = u.port or 80
+        url = urllib.parse.urlunsplit((u.scheme, "127.0.0.1:{}".format(port), u.path, u.query, ""))
         req = urllib.request.Request(url, data=data, method=method,
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json",
+                                              "Host": "localhost:{}".format(port)})
         with self.opener.open(req, timeout=timeout) as r:
             raw = r.read()
         try:
