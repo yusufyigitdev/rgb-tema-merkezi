@@ -1,0 +1,114 @@
+import numpy as np
+import pytest
+
+import ekran_yakalama
+from ekran_yakalama import Capturer
+
+
+class SahteArka:
+    def __init__(self, kareler):
+        self.kareler = list(kareler)
+        self.kapandi = False
+
+    def grab(self):
+        if not self.kareler:
+            return None
+        k = self.kareler.pop(0)
+        if isinstance(k, Exception):
+            raise k
+        return k
+
+    def close(self):
+        self.kapandi = True
+
+
+def kare(h=1080, w=1920, renk=(200, 100, 50)):
+    a = np.zeros((h, w, 3), np.uint8)
+    a[...] = renk
+    return a
+
+
+def kapali(*a, **k):
+    raise ImportError("yok")
+
+
+@pytest.fixture
+def saat(monkeypatch):
+    t = [100.0]
+    monkeypatch.setattr(ekran_yakalama, "_now", lambda: t[0])
+    return t
+
+
+def test_kucultur(monkeypatch, saat):
+    f = kare()
+    f[:, :960] = (255, 0, 0)
+    f[:, 960:] = (0, 0, 255)
+    monkeypatch.setattr(Capturer, "_open_dxcam", lambda self: SahteArka([f]))
+    c = Capturer()
+    out = c.grab()
+    assert out.shape == (36, 64, 3) and out.dtype == np.uint8
+    assert c.backend == "dxcam"
+    assert abs(float(out.mean(axis=(0, 1))[0]) - 127.5) < 2
+    assert abs(float(out.mean(axis=(0, 1))[2]) - 127.5) < 2
+
+
+def test_dxcam_yoksa_mss(monkeypatch, saat):
+    monkeypatch.setattr(Capturer, "_open_dxcam", kapali)
+    monkeypatch.setattr(Capturer, "_open_mss", lambda self: SahteArka([kare()]))
+    c = Capturer()
+    assert c.backend == "mss"
+    assert c.grab().shape == (36, 64, 3)
+
+
+def test_ikisi_de_yoksa_none(monkeypatch, saat):
+    monkeypatch.setattr(Capturer, "_open_dxcam", kapali)
+    monkeypatch.setattr(Capturer, "_open_mss", kapali)
+    c = Capturer()
+    assert c.grab() is None
+    assert c.backend == "yok"
+
+
+def test_hata_sonrasi_yeniden_acar(monkeypatch, saat):
+    acilan = []
+
+    def ac(self):
+        b = SahteArka([RuntimeError("x")] if not acilan else [kare()])
+        acilan.append(b)
+        return b
+
+    monkeypatch.setattr(Capturer, "_open_dxcam", ac)
+    c = Capturer()
+    assert c.grab() is None
+    assert acilan[0].kapandi
+    assert c.grab() is None          # 1 sn dolmadi, yeniden acilmaz
+    assert len(acilan) == 1
+    saat[0] += 1.1
+    assert c.grab().shape == (36, 64, 3)
+    assert len(acilan) == 2
+
+
+def test_uc_hatadan_sonra_mss(monkeypatch, saat):
+    monkeypatch.setattr(Capturer, "_open_dxcam", lambda self: SahteArka([RuntimeError("x")]))
+    monkeypatch.setattr(Capturer, "_open_mss", lambda self: SahteArka([kare()]))
+    c = Capturer()
+    for _ in range(3):
+        assert c.grab() is None
+        saat[0] += 1.1
+    assert c.backend == "mss"
+    assert c.grab().shape == (36, 64, 3)
+
+
+def test_cozunurluk_degisirse(monkeypatch, saat):
+    monkeypatch.setattr(Capturer, "_open_dxcam",
+                        lambda self: SahteArka([kare(1080, 1920), kare(1440, 2560)]))
+    c = Capturer()
+    assert c.grab().shape == (36, 64, 3)
+    assert c.grab().shape == (36, 64, 3)
+
+
+def test_kapat(monkeypatch, saat):
+    b = SahteArka([kare()])
+    monkeypatch.setattr(Capturer, "_open_dxcam", lambda self: b)
+    c = Capturer()
+    c.close()
+    assert b.kapandi and c.grab() is None

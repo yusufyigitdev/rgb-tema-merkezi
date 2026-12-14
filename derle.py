@@ -47,6 +47,10 @@ def build():
         "--collect-submodules", "openrgb",
         # Windows 11 (Fluent) arayuzu
         "--hidden-import", "arayuz",
+        "--hidden-import", "isik_motoru",
+        "--hidden-import", "ekran_yakalama",
+        "--collect-submodules", "dxcam",
+        "--collect-submodules", "comtypes",
         "--hidden-import", "win32com.client",  # ASUS Aura SDK (COM) icin
         "--hidden-import", "pythoncom",
         "--collect-submodules", "qfluentwidgets",
