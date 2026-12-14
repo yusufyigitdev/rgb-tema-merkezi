@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.3.2"
+VERSION = "1.3.3"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -935,14 +935,7 @@ def check_update():
 
 
 def resident_lock():
-    import socket
-    sk = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        sk.bind(("127.0.0.1", 56745))
-        sk.listen(1)
-        return sk
-    except OSError:
-        return None
+    return _lock_port(56745)
 
 
 def run_resident():
@@ -983,16 +976,33 @@ def gui_running():
         return False
 
 
+def _lock_port(port):
+    """Tek kopya kilidi: portu ac ve gelen yoklamalari hemen kabul edip kapat. (Kabul edilmeyen
+    yoklamalar kuyrukta birikiyor, bir sure sonra 'calismiyor' gibi gorunuyordu.)"""
+    import socket
+    import threading
+    sk = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sk.bind(("127.0.0.1", port))
+        sk.listen(8)
+    except OSError:
+        sk.close()
+        return None
+
+    def serve():
+        while True:
+            try:
+                c, _ = sk.accept()
+                c.close()
+            except OSError:
+                return
+    threading.Thread(target=serve, daemon=True).start()
+    return sk
+
+
 def single_instance():
     """Ayni anda iki pencere acilip isiklari birbirine karistirmasin."""
-    import socket
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        s.bind(("127.0.0.1", 56743))
-        s.listen(1)
-        return s
-    except OSError:
-        return None
+    return _lock_port(56743)
 
 
 
@@ -4006,14 +4016,7 @@ def run_gui():
 
 def headless_lock():
     """Acilis ve uyanis gorevleri ayni anda iki kez calismasin."""
-    import socket
-    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
-        s.bind(("127.0.0.1", 56744))
-        s.listen(1)
-        return s
-    except OSError:
-        return None
+    return _lock_port(56744)
 
 
 def run_headless(wake=False):

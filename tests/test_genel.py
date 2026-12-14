@@ -46,3 +46,18 @@ def test_kendi_openrgb_varsa_ikincisi_baslatilmaz(app):
     finally:
         real_os.path.exists = real_exists
     assert calls == []
+
+
+def test_tek_kopya_kilidi_yoklamalarla_tikanmaz(app):
+    import socket
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    kilit = app._lock_port(port)
+    assert kilit is not None
+    assert app._lock_port(port) is None  # ikinci kopya acilamaz
+    for _ in range(40):  # eskiden birkac yoklamadan sonra 'calismiyor' gorunuyordu
+        with socket.create_connection(("127.0.0.1", port), timeout=1):
+            pass
+    kilit.close()
