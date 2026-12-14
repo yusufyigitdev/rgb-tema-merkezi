@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -544,6 +544,44 @@ def set_auto_theme(enabled, light_at="07:30", dark_at="17:30"):
             raise RuntimeError((r.stderr or r.stdout or "schtasks hatasi").strip())
 
 
+WAKE_TASK = "RGBTema_Uyanis"
+# Uyku/hazirda bekletmeden donus olaylari: Power-Troubleshooter 1, Kernel-Power 107 ve 507
+WAKE_QUERY = ("*[System[(Provider[@Name='Microsoft-Windows-Power-Troubleshooter'] and EventID=1)"
+              " or (Provider[@Name='Microsoft-Windows-Kernel-Power'] and (EventID=107 or EventID=507))]]")
+
+
+def set_wake_task(enabled):
+    """Bilgisayar uykudan uyaninca isiklari yeniden uygula. Uykuda USB gucu kesilen
+    cihazlar (fanlar, mouse) kendi hafizalarindaki eski renge doner; baslangic kaydi ise
+    uyanista calismaz."""
+    flags = 0x08000000
+    subprocess.run(["schtasks", "/delete", "/tn", WAKE_TASK, "/f"], creationflags=flags,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if not enabled:
+        return
+    r = subprocess.run(["schtasks", "/create", "/tn", WAKE_TASK, "/sc", "onevent", "/ec", "System",
+                        "/mo", WAKE_QUERY, "/tr", launch_cmd("--uyanis"), "/f"],
+                       creationflags=flags, capture_output=True, text=True)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout or "schtasks hatasi").strip())
+
+
+def wake_task_exists():
+    r = subprocess.run(["schtasks", "/query", "/tn", WAKE_TASK, "/xml"], creationflags=0x08000000,
+                       capture_output=True, text=True)
+    return r.returncode == 0 and launch_cmd("--uyanis").split('"')[1].lower() in r.stdout.lower()
+
+
+def ensure_wake_task():
+    if sys.platform != "win32":
+        return
+    want = startup_enabled()
+    if want and not wake_task_exists():
+        set_wake_task(True)
+    elif not want:
+        set_wake_task(False)
+
+
 def fullscreen_app_running():
     """Oyun veya tam ekran uygulama acik mi? (o sirada tema degistirme)"""
     import ctypes
@@ -1024,7 +1062,11 @@ def set_startup(enabled):
     if PACKAGED:  # Store surumunde acilis Windows'un "Baslangic uygulamalari" listesinden yonetilir
         os.startfile("ms-settings:startupapps")
         return
-    return _set_startup_registry(enabled)
+    _set_startup_registry(enabled)
+    try:
+        set_wake_task(enabled)
+    except Exception as e:
+        log_error("uyanis gorevi: " + repr(e))
 
 
 def _set_startup_registry(enabled):
@@ -1398,6 +1440,13 @@ def run_gui():
         messagebox.showinfo(T("RGB Tema Merkezi"), T("Program zaten açık. Görev çubuğundaki pencereye bak."))
         r.destroy()
         return
+
+    def _wake_bg():
+        try:
+            ensure_wake_task()
+        except Exception as e:
+            log_error("uyanis gorevi: " + repr(e))
+    threading.Thread(target=_wake_bg, daemon=True).start()
 
     try:  # net (bulanik olmayan) yazilar
         import ctypes
@@ -3231,37 +3280,70 @@ def run_gui():
     root.mainloop()
 
 
-def run_headless():
-    if any(os.path.exists(p) for p in _old_startup_files()):
-        try:
-            set_startup(True)  # eski .bat -> Kayit Defteri (CMD penceresi bir daha acilmaz)
-        except Exception as e:
-            log_error("acilis kaydi: " + repr(e))
-    settings = load_settings()
-    if settings.get("oto_tema") and settings.get("oto_gunes", True):
-        try:  # gun dogumu/batimi mevsimle kayar; her acilista saatleri guncelle
-            set_auto_theme(True, *sun_times(settings=settings))
-        except Exception as e:
-            log_error("oto tema guncelleme: " + repr(e))
-    client = connect(retries=15, wait=4.0)  # acilista OpenRGB'nin hazir olmasini bekle
-    apply_all(client, settings, prepare=True)
-    save_settings(settings)
+def headless_lock():
+    """Acilis ve uyanis gorevleri ayni anda iki kez calismasin."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
-        client.disconnect()
-    except Exception:
-        pass
-    # Razer Synapse, iCUE, Armoury Crate gibi uretici programlari acilista bizden sonra yuklenip
-    # isiklari kendi rengine cevirebilir. Birkac dakika boyunca renkleri yeniden uygula.
-    for wait_s in (20, 25, 45, 90):
+        s.bind(("127.0.0.1", 56744))
+        s.listen(1)
+        return s
+    except OSError:
+        return None
+
+
+def run_headless(wake=False):
+    lock = headless_lock()
+    if lock is None:
+        return  # baska bir arka plan kopyasi zaten isiklari uyguluyor
+    if not wake:
+        if any(os.path.exists(p) for p in _old_startup_files()):
+            try:
+                set_startup(True)  # eski .bat -> Kayit Defteri (CMD penceresi bir daha acilmaz)
+            except Exception as e:
+                log_error("acilis kaydi: " + repr(e))
+        try:  # eski surumden gelenlerde uyanis gorevini de kur
+            ensure_wake_task()
+        except Exception as e:
+            log_error("uyanis gorevi: " + repr(e))
+        settings = load_settings()
+        if settings.get("oto_tema") and settings.get("oto_gunes", True):
+            try:  # gun dogumu/batimi mevsimle kayar; her acilista saatleri guncelle
+                set_auto_theme(True, *sun_times(settings=settings))
+            except Exception as e:
+                log_error("oto tema guncelleme: " + repr(e))
+    if gui_running():
+        return  # pencere aciksa isiklari o yonetiyor (30 sn'de bir yeniden gonderir)
+    known = set(load_settings().get("cihazlar", {}))
+    # Acilista ve uykudan uyanista USB cihazlari (anakart/fan, mouse) gec taninabilir;
+    # uretici programlari da renkleri kendi rengine cevirebilir. Birkac dakika boyunca
+    # renkleri yeniden uygula; daha once gorulen her cihaz bulunana kadar bekle.
+    waits = (0, 5, 10, 15, 20, 30, 45, 60, 90)
+    elapsed = 0
+    seen = set()
+    for i, wait_s in enumerate(waits):
         time.sleep(wait_s)
-        if gui_running():
+        elapsed += wait_s
+        if i and gui_running():
             return  # pencere acildiysa isleri o devraldi
         try:
-            client = connect(retries=2, wait=3.0)
-            apply_all(client, load_settings(), prepare=True)
-            client.disconnect()
+            client = connect(retries=15 if i == 0 else 2, wait=4.0 if i == 0 else 3.0)
+            settings = load_settings()
+            apply_all(client, settings, prepare=True)
+            save_settings(settings)
+            seen = {d.name for d in client.devices}
+            try:
+                client.disconnect()
+            except Exception:
+                pass
         except Exception as e:
-            log_error("acilis tekrar: " + repr(e))
+            log_error(("uyanis" if wake else "acilis") + " tekrar: " + repr(e))
+            continue
+        if known <= seen and elapsed >= 60:
+            return  # tum cihazlar ayarlandi ve ilk dakika gecti
+    missing = known - seen
+    if missing:
+        log_error("bulunamayan cihazlar: " + ", ".join(sorted(missing)))
 
 
 if __name__ == "__main__":
@@ -3282,7 +3364,7 @@ if __name__ == "__main__":
     if os.path.basename(sys.executable).lower().startswith("rgbtemabaslangic"):
         sys.argv.append("--uygula")  # Store paketinin acilis gorevi bu adla calisir
     if "--kaldir" in sys.argv:  # kaldirici calistirir: acilis kaydini ve zamanlanmis gorevleri temizle
-        for fn in (lambda: set_startup(False), lambda: set_auto_theme(False)):
+        for fn in (lambda: set_startup(False), lambda: set_auto_theme(False), lambda: set_wake_task(False)):
             try:
                 fn()
             except Exception:
@@ -3293,6 +3375,11 @@ if __name__ == "__main__":
             run_scheduled_theme("--koyu" in sys.argv)
         except Exception as e:
             log_error("otomatik tema: " + repr(e))
+    elif "--uyanis" in sys.argv:
+        try:
+            run_headless(wake=True)
+        except Exception as e:
+            log_error("uyanis: " + repr(e))
     elif "--uygula" in sys.argv:
         try:
             run_headless()
