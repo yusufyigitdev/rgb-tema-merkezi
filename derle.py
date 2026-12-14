@@ -47,6 +47,8 @@ def build():
         "--collect-submodules", "openrgb",
         # Windows 11 (Fluent) arayuzu
         "--hidden-import", "arayuz",
+        "--hidden-import", "win32com.client",  # ASUS Aura SDK (COM) icin
+        "--hidden-import", "pythoncom",
         "--collect-submodules", "qfluentwidgets",
         "--collect-data", "qfluentwidgets",
         "--collect-submodules", "darkdetect",  # Windows acik/koyu mod algilama (yoksa hep acik sanir)

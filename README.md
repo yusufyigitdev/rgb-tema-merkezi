@@ -29,7 +29,7 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 - Uykudan uyanınca ışıkları ve doğru modu yeniden uygular; yeni sürüm çıkınca haber verir
 - Koyu/açık tema, şeffaflık, görev çubuğu hizası, duvar kâğıdı yerleşimi, monitör parlaklığı (DDC/CI)
 - Windows açılışında ışıkları pencere açmadan uygular
-- **Razer Synapse ile birlikte çalışır:** Synapse kuruluysa Razer cihazlarının rengi Synapse'in resmi Chroma kanalından gönderilir; makroların ve tuş ayarların yerinde kalır. Diğer üretici programları için uyarı gösterir, istersen "kalsın" diyebilirsin
+- **Üretici uygulamalarıyla birlikte çalışır:** Razer Synapse, Logitech G HUB, ASUS Armoury Crate ya da SteelSeries GG kuruluysa o markanın cihazlarına renk, uygulamanın kendi resmi kanalından gönderilir; makroların, DPI ve tuş ayarların yerinde kalır. Diğer üretici programları için uyarı gösterir, istersen "kalsın" diyebilirsin
 - Windows ayarlarını değiştirmeden önce yedek alır; tek tıkla eski haline döner
 
 ![Işık efektleri](ekran_goruntuleri/efekt.png)
@@ -80,6 +80,7 @@ GitHub'da `main` dalına her gönderimde **Derle** iş akışı bunları otomati
 ## Bilinen sınırlar
 
 - Yalnızca Windows 10/11.
+- Corsair iCUE ve MSI Center ile birlikte çalışma yok: Corsair'in lisansı gerekli dosyasının başka programla dağıtılmasına izin vermiyor, MSI'ın arayüzü yönetici yetkisi istiyor. Bu programlar açıkken uyarı çıkar; istersen "kalsın" diyebilirsin.
 - Çok koyu renklerde (ör. Petrol, kahverengi) LED'ler kademeli değişebilir; bu LED donanımının sınırıdır.
 - Efektler (Nefes, Renk döngüsü) program açıkken çalışır; kapatınca ışıklar seçili renkte sabit kalır.
 

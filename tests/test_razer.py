@@ -1,4 +1,4 @@
-"""Razer Synapse ile birlikte calisma: sahte bir Chroma SDK sunucusuyla."""
+"""Uretici programlariyla birlikte calisma: sahte Synapse, G HUB, Aura ve GameSense ile."""
 import json
 import threading
 import time
@@ -7,52 +7,49 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import pytest
 
 
-@pytest.fixture
-def chroma(app, monkeypatch):
+def fake_server(handler_fn):
     calls = []
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
-        def _body(self):
+        def _do(self):
             n = int(self.headers.get("Content-Length") or 0)
-            return json.loads(self.rfile.read(n).decode()) if n else None
-
-        def _ok(self, data):
+            body = json.loads(self.rfile.read(n).decode()) if n else None
+            code, data = handler_fn(self, body, calls)
             raw = json.dumps(data).encode()
-            self.send_response(200)
+            self.send_response(code)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
-
-        def do_POST(self):
-            if not self.headers.get("Host", "").startswith("localhost"):
-                self.send_response(400)  # gercek Synapse de boyle: "Invalid Hostname"
-                self.end_headers()
-                return
-            calls.append(("POST", self.path, self._body()))
-            self._ok({"sessionid": 1, "uri": "http://localhost:{}/chromasdk".format(srv.server_port)})
-
-        def do_PUT(self):
-            calls.append(("PUT", self.path, self._body()))
-            self._ok({"result": 0})
-
-        def do_DELETE(self):
-            calls.append(("DELETE", self.path, None))
-            self._ok({"result": 0})
+        do_POST = do_PUT = do_DELETE = do_GET = _do
 
     srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, calls
+
+
+@pytest.fixture
+def chroma(app, monkeypatch):
+    def h(req, body, calls):
+        if not req.headers.get("Host", "").startswith("localhost"):
+            return 400, {}  # gercek Synapse de boyle: "Invalid Hostname"
+        calls.append((req.command, req.path, body))
+        if req.command == "POST":
+            return 200, {"sessionid": 1, "uri": "http://localhost:{}/chromasdk".format(srv.server_port)}
+        return 200, {"result": 0}
+    srv, calls = fake_server(h)
     monkeypatch.setattr(app, "CHROMA_PORT", srv.server_port)
+    monkeypatch.setattr(app.RazerBridge, "settle", 0.1)
     monkeypatch.setenv("RGB_CHROMA_TEST", "1")
-    app._chroma_cache["t"] = 0.0
+    app.reset_vendor_cache()
     yield calls
     srv.shutdown()
 
 
-def wait_for(cond, t=6.0):
+def wait_for(cond, t=8.0):
     end = time.time() + t
     while time.time() < end:
         if cond():
@@ -65,8 +62,8 @@ def test_renk_bgr_sirasinda(app):
     assert app.chroma_color((0x11, 0x22, 0x33)) == 0x332211
 
 
-def test_kopru_oturum_acar_renk_gonderir_ve_kapatir(app, chroma):
-    b = app.ChromaBridge()
+def test_synapse_oturum_acar_renk_gonderir_ve_kapatir(app, chroma):
+    b = app.RazerBridge()
     b.set_color((80, 121, 133))
     assert wait_for(lambda: any(c[0] == "PUT" and c[1].endswith("/keyboard") for c in chroma))
     post = [c for c in chroma if c[0] == "POST"][0]
@@ -78,53 +75,212 @@ def test_kopru_oturum_acar_renk_gonderir_ve_kapatir(app, chroma):
     assert wait_for(lambda: any(c[0] == "DELETE" for c in chroma))
 
 
-def test_kopru_oturumu_canli_tutar(app, chroma):
-    b = app.ChromaBridge()
+def test_oturum_acilinca_renk_tekrar_gonderilir(app, chroma):
+    """Synapse yeni oturumda ilk rengi yok sayabiliyor: ilk saniyelerde birkac kez gonderilmeli."""
+    b = app.RazerBridge()
     b.set_color((1, 2, 3))
-    assert wait_for(lambda: any(c[1].endswith("/heartbeat") for c in chroma), t=25)
+    assert wait_for(lambda: sum(1 for c in chroma if c[1].endswith("/keyboard")) >= 3)
     b.close()
 
 
-def test_synapse_varken_razer_openrgb_ile_yazilmaz(app, chroma):
-    class Dev:
-        def __init__(self, name):
-            self.name, self.leds, self.zones, self.modes, self.got = name, [0], [], [], []
+class Dev:
+    def __init__(self, name):
+        self.name, self.leds, self.zones, self.modes, self.got = name, [0], [], [], []
 
-        def set_color(self, c, fast=False):
-            self.got.append(c)
+    def set_color(self, c, fast=False):
+        self.got.append(c)
+
+
+class FakeBridge:
+    broken = False
+
+    def __init__(self):
+        self.sent = []
+
+    def set_color(self, rgb):
+        self.sent.append(rgb)
+
+
+def test_uretici_varken_o_markaya_openrgb_ile_yazilmaz(app, monkeypatch):
+    monkeypatch.setattr(app.RazerBridge, "available", classmethod(lambda c: True))
+    monkeypatch.setattr(app.LogitechBridge, "available", classmethod(lambda c: True))
+    for cls in (app.AsusBridge, app.SteelSeriesBridge):
+        monkeypatch.setattr(cls, "available", classmethod(lambda c: False))
+    app.reset_vendor_cache()
 
     class Cl:
-        devices = [Dev("Razer BlackWidow V4 X"), Dev("MSI B550M")]
-    sent = []
-
-    class FakeBridge:
-        def set_color(self, rgb):
-            sent.append(rgb)
-    app.CHROMA["bridge"] = FakeBridge()
+        devices = [Dev("Razer BlackWidow V4 X"), Dev("Logitech G203 Lightsync"), Dev("MSI B550M"),
+                   Dev("ASUS TUF Radeon RX 6700 XT")]
+    rz, lg = FakeBridge(), FakeBridge()
+    monkeypatch.setitem(app.BRIDGES, "razer", rz)
+    monkeypatch.setitem(app.BRIDGES, "logitech", lg)
     s = {"hedef": "#A8E6FF", "cihazlar": {}}
     res = app.apply_all(Cl, s)
-    razer, msi = Cl.devices
-    assert razer.got == [] and msi.got  # Razer'e OpenRGB ile dokunulmadi
-    assert len(sent) == 1 and all(e is None for _, _, e in res)
+    razer, logi, msi, asus = Cl.devices
+    assert razer.got == [] and logi.got == []  # ureticinin programi yonetiyor
+    assert msi.got and asus.got  # Armoury Crate yok: ASUS ekran karti OpenRGB ile
+    assert len(rz.sent) == 1 and len(lg.sent) == 1 and all(e is None for _, _, e in res)
     assert app.prepare_device(razer) is None
 
     # ayar kapatilinca eskisi gibi OpenRGB ile yazilir
     s["uyumlu_mod"] = False
-    app._chroma_cache["t"] = 0.0
+    app.reset_vendor_cache()
     app.apply_all(Cl, s)
-    assert razer.got
+    assert razer.got and logi.got
 
 
-def test_synapse_birlikte_calisiyorsa_uyari_yok(app, chroma, monkeypatch):
-    monkeypatch.setattr(app, "find_running_rgb_apps", lambda: [app.CHROMA_CONFLICT, "Logitech G HUB"])
-    assert app.find_conflicts({}) == ["Logitech G HUB"]
-    assert app.find_conflicts({"cakisma_yoksay": ["Logitech G HUB"]}) == []
+def test_kopru_bozulursa_openrgbye_donulur(app, monkeypatch):
+    monkeypatch.setattr(app.RazerBridge, "available", classmethod(lambda c: True))
+    app.reset_vendor_cache()
+    b = FakeBridge()
+    b.broken = True
+    monkeypatch.setitem(app.BRIDGES, "razer", b)
+
+    class Cl:
+        devices = [Dev("Razer BlackWidow V4 X")]
+    app.apply_all(Cl, {"hedef": "#A8E6FF", "cihazlar": {}})
+    assert Cl.devices[0].got and not b.sent
+
+
+def test_openrgbnin_gormedigi_cihazlara_da_gonderilir(app, monkeypatch):
+    for cls in app.VENDORS:
+        monkeypatch.setattr(cls, "available", classmethod(lambda c, k=cls.key: k == "steelseries"))
+    app.reset_vendor_cache()
+    ss = FakeBridge()
+    monkeypatch.setitem(app.BRIDGES, "steelseries", ss)
+
+    class Cl:
+        devices = [Dev("MSI B550M")]
+    app.apply_all(Cl, {"hedef": "#A8E6FF", "cihazlar": {}})
+    assert len(ss.sent) == 1
+
+
+def test_birlikte_calisilan_program_icin_uyari_yok(app, monkeypatch):
+    monkeypatch.setattr(app, "find_running_rgb_apps",
+                        lambda: [app.CHROMA_CONFLICT, "Logitech G HUB", "Corsair iCUE"])
+    monkeypatch.setattr(app.RazerBridge, "available", classmethod(lambda c: True))
+    monkeypatch.setattr(app.LogitechBridge, "available", classmethod(lambda c: True))
+    app.reset_vendor_cache()
+    assert app.find_conflicts({}) == ["Corsair iCUE"]
+    assert app.find_conflicts({"cakisma_yoksay": ["Corsair iCUE"]}) == []
+    app.reset_vendor_cache()
     assert app.CHROMA_CONFLICT in app.find_conflicts({"uyumlu_mod": False})
 
 
 def test_arka_plan_rengi_kalibrasyonla(app):
-    s = {"hedef": "#A8E6FF", "cihazlar": {"Razer BlackWidow V4 X": {"parlaklik": 1.0, "gama": 1.0, "r": 1.0, "g": 1.0, "b": 1.0}}}
-    cal = s["cihazlar"]["Razer BlackWidow V4 X"]
+    cal = {"parlaklik": 1.0, "gama": 1.0, "r": 1.0, "g": 1.0, "b": 1.0}
+    s = {"hedef": "#A8E6FF", "cihazlar": {"Razer BlackWidow V4 X": cal}}
     assert app.razer_out(s) == app.calibrate((0xA8, 0xE6, 0xFF), cal)  # pencerenin gonderdigiyle ayni
     s["isiklar_kapali"] = True
     assert app.razer_out(s) == (0, 0, 0)
+
+
+def test_logitech_yuzde_olarak_gonderir(app, monkeypatch):
+    log = []
+
+    class Fn:
+        def __init__(self, name, ret=True):
+            self.name, self.ret = name, ret
+
+        def __call__(self, *a):
+            log.append((self.name,) + a)
+            return self.ret
+
+    class Dll:
+        LogiLedInit = Fn("init")
+        LogiLedSetTargetDevice = Fn("hedef")
+        LogiLedSetLighting = Fn("renk")
+        LogiLedShutdown = Fn("kapat")
+    monkeypatch.setattr(app.LogitechBridge, "available", classmethod(lambda c: True))
+    monkeypatch.setattr(app.LogitechBridge, "_load", lambda self: Dll())
+    monkeypatch.setattr(app.LogitechBridge, "settle", 0.0)
+    b = app.LogitechBridge()
+    b.set_color((255, 128, 0))
+    assert wait_for(lambda: ("renk", 100, 50, 0) in log)
+    assert log[0] == ("init",) and ("hedef", 7) in log
+    b.pause(True)
+    assert wait_for(lambda: ("kapat",) in log)
+
+
+def test_logitech_izin_yoksa_hata_ve_geri_donus(app, monkeypatch):
+    class Dll:
+        @staticmethod
+        def LogiLedInit():
+            return False
+    monkeypatch.setattr(app.LogitechBridge, "available", classmethod(lambda c: True))
+    monkeypatch.setattr(app.LogitechBridge, "_load", lambda self: Dll())
+    b = app.LogitechBridge()
+    b.last_try = -100
+    b.set_color((1, 2, 3))
+    assert wait_for(lambda: b.fails >= 1)
+    assert not b.ok
+
+
+def test_aura_her_isiga_bgr_yazar_ve_uygular(app, monkeypatch):
+    class Light:
+        Color = 0
+
+    class AuraDev:
+        def __init__(self):
+            self.Lights = [Light(), Light()]
+            self.applied = 0
+
+        def Apply(self):
+            self.applied += 1
+
+    devs = [AuraDev(), AuraDev()]
+
+    class Sdk:
+        released = False
+
+        def SwitchMode(self):
+            pass
+
+        def Enumerate(self, t):
+            assert t == 0
+            return devs
+
+        def ReleaseControl(self, f):
+            Sdk.released = True
+    monkeypatch.setattr(app.AsusBridge, "_thread_init", lambda self: setattr(self, "sdk", None))
+    monkeypatch.setattr(app.AsusBridge, "_connect", lambda self: Sdk())
+    monkeypatch.setattr(app.AsusBridge, "available", classmethod(lambda c: True))
+    b = app.AsusBridge()
+    b.set_color((0x11, 0x22, 0x33))
+    assert wait_for(lambda: all(d.applied for d in devs))
+    assert all(lt.Color == 0x332211 for d in devs for lt in d.Lights)
+    b.pause(True)
+    assert wait_for(lambda: Sdk.released)
+
+
+def test_steelseries_gamesense(app, monkeypatch):
+    def h(req, body, calls):
+        calls.append((req.path, body))
+        if req.path == "/bind_game_event" and body["handlers"][0]["device-type"] == "rgb-103-zone":
+            return 400, {"error": "bilinmeyen"}
+        return 200, {}
+    srv, calls = fake_server(h)
+    monkeypatch.setattr(app, "steelseries_address", lambda: "127.0.0.1:{}".format(srv.server_port))
+    monkeypatch.setattr(app.SteelSeriesBridge, "available", classmethod(lambda c: True))
+    b = app.SteelSeriesBridge()
+    b.set_color((10, 20, 30))
+    assert wait_for(lambda: any(p == "/game_event" for p, _ in calls))
+    meta = [bd for p, bd in calls if p == "/game_metadata"][0]
+    assert meta["game"] == app.SS_GAME
+    binds = [bd for p, bd in calls if p == "/bind_game_event"]
+    kb = [bd for bd in binds if bd["event"] == "RENK_KLAVYE"][0]
+    assert kb["handlers"] == [{"device-type": "rgb-per-key-zones", "zone": "all", "mode": "context-color",
+                               "context-frame-key": "renk"}]
+    ev = [bd for p, bd in calls if p == "/game_event"][0]
+    assert ev["data"]["frame"] == {"renk": {"red": 10, "green": 20, "blue": 30}}
+    b.pause(True)
+    assert wait_for(lambda: any(p == "/stop_game" for p, _ in calls))
+    srv.shutdown()
+
+
+def test_cihaz_sahipligi(app):
+    assert app.RazerBridge.owns("Razer BlackWidow V4 X")
+    assert app.LogitechBridge.owns("Logitech G203 Lightsync")
+    assert app.AsusBridge.owns("ASUS TUF Radeon RX 6700 XT Gaming OC")
+    assert app.SteelSeriesBridge.owns("SteelSeries Apex 7")
+    assert not app.AsusBridge.owns("MSI B550M PRO-VDH (MS-7C95)")

@@ -126,5 +126,5 @@ def test_dugmeyle_kayit_anahtar_kapaliyken_de_yazar(app):
 
 
 def test_cakisan_program_listesi(app):
-    names = [n for n, _ in app.CONFLICTS]
+    names = [c[0] for c in app.CONFLICTS]
     assert any("MSI" in n for n in names) and any("Razer" in n for n in names)

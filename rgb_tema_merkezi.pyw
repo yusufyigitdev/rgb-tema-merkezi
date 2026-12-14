@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.6.3"
+VERSION = "1.7.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -951,7 +951,8 @@ def run_resident():
     if hk:
         threading.Thread(target=hotkey_loop, daemon=True).start()
     if load_settings().get("uyumlu_mod", True):
-        threading.Thread(target=chroma_hold_loop, args=(start_chroma(),), daemon=True).start()
+        start_bridges()
+        threading.Thread(target=bridges_hold_loop, daemon=True).start()
     while True:
         try:
             st = load_settings()
@@ -1266,8 +1267,8 @@ def connect(retries=1, wait=2.0):
 
 def prepare_device(dev):
     """Cihazi tek renk verilebilecek moda al (Direct > Static > Custom)."""
-    if is_razer(getattr(dev, "name", "")) and chroma_on():
-        return None  # Synapse yonetiyor: moduna dokunma
+    if vendor_owner(getattr(dev, "name", ""), active_vendors()) is not None:
+        return None  # ureticinin programi yonetiyor: moduna dokunma
     names = [m.name.lower() for m in dev.modes]
     for wanted in ("direct", "static", "custom"):
         if wanted in names:
@@ -1286,28 +1287,32 @@ MODE_FLAG_MANUAL_SAVE = 1 << 8  # OpenRGB: bu mod cihazin kendi hafizasina kayde
 # Isiklari kendi bildigi renge ceviren uretici programlari: calisirlarsa renkler acilista ve arada
 # eski haline doner (MSI Mystic Light bu bilgisayarda bunu yapiyordu).
 CHROMA_CONFLICT = "Razer Synapse / Chroma"
+# (ad, calisan dosyalar, birlikte calisabildigimiz koprunun anahtari ya da None)
 CONFLICTS = (
-    ("MSI Center (Mystic Light)", ("ledkeeper2.exe", "mystic_light_service.exe", "lightkeeperservice.exe")),
-    (CHROMA_CONFLICT, ("razerappengine.exe", "rzchromasdkservice.exe", "razer synapse 3.exe")),
-    ("ASUS Armoury Crate", ("armourycrate.service.exe", "lightingservice.exe", "armourycrate.usersessionhelper.exe")),
-    ("Corsair iCUE", ("icue.exe", "corsair.service.exe")),
-    ("Logitech G HUB", ("lghub_agent.exe", "lghub.exe")),
-    ("SignalRGB", ("signalrgb.exe",)),
-    ("Gigabyte RGB Fusion", ("rgbfusion.exe",)),
+    ("MSI Center (Mystic Light)", ("ledkeeper2.exe", "mystic_light_service.exe", "lightkeeperservice.exe"), None),
+    (CHROMA_CONFLICT, ("razerappengine.exe", "rzchromasdkservice.exe", "razer synapse 3.exe"), "razer"),
+    ("ASUS Armoury Crate", ("armourycrate.service.exe", "lightingservice.exe", "armourycrate.usersessionhelper.exe"), "asus"),
+    ("Corsair iCUE", ("icue.exe", "corsair.service.exe"), None),
+    ("Logitech G HUB", ("lghub_agent.exe", "lghub.exe"), "logitech"),
+    ("SteelSeries GG", ("steelseriesgg.exe", "steelseriesengine.exe", "steelseriesggclient.exe"), "steelseries"),
+    ("SignalRGB", ("signalrgb.exe",), None),
+    ("Gigabyte RGB Fusion", ("rgbfusion.exe",), None),
 )
 
 
 def find_conflicts(settings=None):
     """Calisan ve kullanicinin 'kalsin' demedigi, isiklarla cakisan programlarin adlari.
-    Birlikte calisabildigimiz programlar (Razer Synapse: Chroma SDK) cakisma sayilmaz."""
+    Birlikte calisabildigimiz programlar (Synapse, G HUB, Armoury Crate, SteelSeries GG) cakisma sayilmaz."""
     names = find_running_rgb_apps()
     st = settings if settings is not None else load_settings()
     ignored = set(st.get("cakisma_yoksay") or [])
+    keys = {n: k for n, _e, k in CONFLICTS}
     out = []
     for n in names:
         if n in ignored:
             continue
-        if n == CHROMA_CONFLICT and st.get("uyumlu_mod", True) and chroma_available():
+        k = keys.get(n)
+        if k and vendor_on(VENDOR_BY_KEY[k], st):
             continue
         out.append(n)
     return out
@@ -1317,13 +1322,13 @@ def find_running_rgb_apps():
     """Calisan uretici isik programlarinin adlari."""
     if sys.platform != "win32":
         return []
-    try:
-        r = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True,
-                           encoding="oem", errors="replace", creationflags=0x08000000)
-        running = {line.split('","')[0].strip('"').lower() for line in r.stdout.splitlines() if line}
-    except Exception:
-        return []
-    return [name for name, exes in CONFLICTS if any(e in running for e in exes)]
+    running = running_exes()
+    return [name for name, exes, _k in CONFLICTS if any(e in running for e in exes)]
+
+
+def coop_status(settings=None):
+    """Su an birlikte calisilan uretici programlarinin adlari."""
+    return [cls.title for cls in active_vendors(settings)]
 
 
 def hardware_save_mode(dev):
@@ -1468,11 +1473,17 @@ def install_crash_logging():
 
 
 # ----------------------------------------------------------------------------
-# Razer Synapse ile birlikte calisma (Chroma SDK)
-# Synapse kuruluysa Razer cihazlarina OpenRGB ile dogrudan yazmayiz (Synapse ile kavga eder,
-# kullanici makrolarini ve ayarlarini kaybetmek istemez). Rengi Synapse'in resmi kanalindan,
-# Chroma SDK'nin yerel REST arayuzunden gondeririz. Synapse "Lighting app in use" kisminda
-# bizi gosterir; bizim oturumumuz kapaninca kendi efektine doner.
+# Uretici programlariyla birlikte calisma
+# Kullanici Razer Synapse, Logitech G HUB, ASUS Armoury Crate ya da SteelSeries GG kullaniyorsa
+# o markanin cihazlarina OpenRGB ile dogrudan yazmayiz (program ile kavga eder; kullanici da
+# makrolarini, DPI ve tus ayarlarini kaybetmek istemez). Rengi o programin resmi kanalindan
+# gondeririz. Programin kendi dosyalarini/baglantisini kullaniriz; hicbir ureticinin dosyasini
+# programla birlikte dagitmayiz.
+#   Razer Synapse    : Chroma SDK, yerel REST (localhost:54235)
+#   Logitech G HUB   : LED SDK, G HUB'in kendi kurdugu DLL (kayit defterindeki ServerBinary)
+#   ASUS Armoury Crate: Aura SDK, COM nesnesi "aura.sdk.1"
+#   SteelSeries GG   : GameSense, yerel REST (coreProps.json'daki adres)
+# Corsair iCUE SDK'nin lisansi DLL'in baska programla dagitilmasina izin vermiyor: desteklenmiyor.
 # ----------------------------------------------------------------------------
 CHROMA_PORT = 54235
 CHROMA_DEVICES = ("keyboard", "mouse", "mousepad", "headset", "keypad", "chromalink")
@@ -1483,64 +1494,122 @@ CHROMA_APP = {
     "device_supported": list(CHROMA_DEVICES),
     "category": "application",
 }
-CHROMA = {"bridge": None}
-_chroma_cache = {"t": 0.0, "v": False}
+BRIDGES = {}  # anahtar -> bu surecteki kopru
+_vendor_cache = {}
+_running_cache = {"t": 0.0, "v": set()}
 
 
-def is_razer(name):
-    return "razer" in (name or "").lower()
-
-
-def chroma_available():
-    """Synapse'in Chroma SDK sunucusu bu bilgisayarda dinliyor mu?"""
-    import socket
-    try:
-        with socket.create_connection(("127.0.0.1", CHROMA_PORT), timeout=0.3):
-            return True
-    except OSError:
-        return False
-
-
-def chroma_on(settings=None):
-    """Razer cihazlari Synapse uzerinden mi yonetilecek? (5 sn onbellekli; her karede cagrilir)"""
-    now = time.time()
-    if now - _chroma_cache["t"] < 5:
-        return _chroma_cache["v"]
-    st = settings if settings is not None else load_settings()
-    v = bool(st.get("uyumlu_mod", True)) and chroma_available()
-    _chroma_cache.update(t=now, v=v)
+def _scan_running():
+    v = set()
+    if sys.platform == "win32":
+        try:
+            r = subprocess.run(["tasklist", "/fo", "csv", "/nh"], capture_output=True, text=True,
+                               encoding="oem", errors="replace", creationflags=0x08000000, timeout=10)
+            v = {line.split('","')[0].strip('"').lower() for line in r.stdout.splitlines() if line}
+        except Exception:
+            v = _running_cache["v"]
+    _running_cache.update(t=time.time(), v=v, busy=False)
     return v
 
 
+def running_exes():
+    """Calisan programlarin (kucuk harf) adlari; 10 sn onbellekli. Ilk seferden sonra arka planda
+    yenilenir (isik efektleri her karede buraya ugruyor, takilmasin)."""
+    if _running_cache["t"] == 0.0:
+        return _scan_running()
+    if time.time() - _running_cache["t"] >= 10 and not _running_cache.get("busy"):
+        import threading
+        _running_cache["busy"] = True
+        threading.Thread(target=_scan_running, daemon=True).start()
+    return _running_cache["v"]
+
+
 def chroma_color(rgb):
-    """Chroma SDK renkleri BGR sirasinda bekler."""
+    """Chroma ve Aura renkleri BGR sirasinda bekler."""
     r, g, b = (int(max(0, min(255, v))) for v in rgb)
     return r | (g << 8) | (b << 16)
 
 
-class ChromaBridge:
-    """Synapse ile tek oturum: son istenen rengi gonderir, oturumu canli tutar (15 sn'de dusuyor),
-    Synapse yeniden baslarsa yeniden baglanir. Hizli gelen renkler (efektler) birlestirilir."""
+def _http_json(opener, method, url, body=None, timeout=6.0, host=None):
+    import urllib.request
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if host:
+        headers["Host"] = host
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    with opener.open(req, timeout=timeout) as r:
+        raw = r.read()
+    try:
+        return json.loads(raw.decode("utf-8")) if raw else {}
+    except ValueError:
+        return {}
+
+
+class VendorBridge:
+    """Bir uretici programiyla tek oturum. Son istenen rengi gonderir; oturum acilinca ilk
+    saniyelerde birkac kez, sonra ara ara yeniden gonderir; program yeniden baslarsa yeniden
+    baglanir. Hizli gelen renkler (efektler) birlestirilir. Alt siniflar _open/_send/_beat/_close."""
+    key = ""
+    title = ""
+    exes = ()          # bu program calisiyor mu? (en az biri)
+    name_words = ()    # OpenRGB'deki hangi cihazlar bu programa ait
+    settle = 0.0       # oturum acilinca beklenecek sure
 
     def __init__(self):
         import threading
-        import urllib.request
-        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
         self.lock = threading.Lock()
         self.event = threading.Event()
         self.want = None
         self.sent = None
-        self.uri = None
+        self.open_ = False
         self.paused = False
         self.ok = False
+        self.fails = 0
         self.last_try = 0.0
         self.last_beat = 0.0
         self.last_err = 0.0
         self.opened = 0.0
         self.last_send = 0.0
-        threading.Thread(target=self._run, daemon=True, name="chroma").start()
+        threading.Thread(target=self._run, daemon=True, name="kopru-" + self.key).start()
         import atexit
         atexit.register(self.close)
+
+    # --- sinif duzeyi
+    @classmethod
+    def owns(cls, dev_name):
+        n = (dev_name or "").lower()
+        return any(w in n for w in cls.name_words)
+
+    @classmethod
+    def app_running(cls):
+        run = running_exes()
+        return any(e in run for e in cls.exes)
+
+    @classmethod
+    def available(cls):
+        """Ureticinin programi bu bilgisayarda calisiyor ve bize kanal aciyor mu? (ucuz kontrol)"""
+        return cls.app_running()
+
+    # --- alt siniflarin dolduracagi
+    def _thread_init(self):
+        pass
+
+    def _open(self):
+        raise NotImplementedError
+
+    def _send(self, rgb):
+        raise NotImplementedError
+
+    def _beat(self):
+        pass
+
+    def _close(self):
+        pass
+
+    # --- ortak
+    @property
+    def broken(self):
+        return self.fails >= 3  # ust uste acilamadi: OpenRGB'ye geri don
 
     def set_color(self, rgb):
         with self.lock:
@@ -1553,53 +1622,103 @@ class ChromaBridge:
             self.paused = bool(flag)
         self.event.set()
 
-    def _req(self, method, url, body=None, timeout=6.0):
+    def close(self):
+        if self.open_:
+            self.open_, self.ok, self.sent = False, False, None
+            try:
+                self._close()
+            except Exception:
+                pass
+
+    def _send_now(self, rgb):
+        self._send(rgb)
+        self.sent = rgb
+        self.last_send = self.last_beat = time.time()
+
+    def _run(self):
+        try:
+            self._thread_init()
+        except Exception as e:  # ornek: pywin32 yok. Bu kopru hic calismayacak: OpenRGB'ye don
+            self.fails = 99
+            log_error("{}: {}".format(self.title, repr(e)))
+            return
+        while True:
+            self.event.wait(1.0)
+            self.event.clear()
+            with self.lock:
+                want, paused = self.want, self.paused
+            try:
+                if paused or want is None:
+                    self.close()
+                    continue
+                if not self.open_:
+                    if time.time() - self.last_try < 10:
+                        continue
+                    self.last_try = time.time()
+                    if not self.available():
+                        self.ok = False
+                        continue
+                    self._open()
+                    self.open_, self.sent = True, None
+                    if self.settle:
+                        time.sleep(self.settle)
+                    self.opened = self.last_beat = time.time()
+                    with self.lock:
+                        want = self.want
+                now = time.time()
+                # yeni renk; oturumun ilk saniyeleri (program o arada gelen rengi yok sayabiliyor);
+                # ya da ara ara tazele
+                if want != self.sent or now - self.opened < 8 or now - self.last_send > 30:
+                    self._send_now(want)
+                elif now - self.last_beat > 5:
+                    self._beat()
+                    self.last_beat = now
+                self.ok, self.fails = True, 0
+            except Exception as e:
+                self.fails += 1
+                if time.time() - self.last_err > 300:  # kayit dosyasini doldurmasin
+                    self.last_err = time.time()
+                    log_error("{}: {}".format(self.title, repr(e)))
+                self.close()
+                self.open_, self.ok, self.sent = False, False, None
+
+
+class RazerBridge(VendorBridge):
+    key = "razer"
+    title = "Razer Synapse"
+    exes = ("razerappengine.exe", "rzchromasdkservice.exe", "razer synapse 3.exe")
+    name_words = ("razer",)
+    settle = 2.0  # Synapse yeni oturumu hazirlarken cihazi karartiyor ve o arada gelen rengi yok sayiyor
+
+    @classmethod
+    def available(cls):
+        import socket
+        try:
+            with socket.create_connection(("127.0.0.1", CHROMA_PORT), timeout=0.3):
+                return True
+        except OSError:
+            return False
+
+    def _thread_init(self):
         import urllib.request
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.uri = None
+
+    def _req(self, method, url, body=None):
+        # Synapse yalnizca "localhost" adini kabul ediyor (127.0.0.1 ile "400 Invalid Hostname");
+        # ama Windows'ta localhost once IPv6'yi deneyip bekletebiliyor: 127.0.0.1'e baglan, adi gonder.
         import urllib.parse
-        data = json.dumps(body).encode("utf-8") if body is not None else None
-        # Synapse yalnizca "localhost" adini kabul ediyor; ama Windows'ta localhost once IPv6'yi
-        # deneyip her istekte saniyelerce bekletebiliyor. 127.0.0.1'e baglan, adi "localhost" gonder.
         u = urllib.parse.urlsplit(url)
         port = u.port or 80
         url = urllib.parse.urlunsplit((u.scheme, "127.0.0.1:{}".format(port), u.path, u.query, ""))
-        req = urllib.request.Request(url, data=data, method=method,
-                                     headers={"Content-Type": "application/json",
-                                              "Host": "localhost:{}".format(port)})
-        with self.opener.open(req, timeout=timeout) as r:
-            raw = r.read()
-        try:
-            return json.loads(raw.decode("utf-8")) if raw else {}
-        except ValueError:
-            return {}
+        return _http_json(self.opener, method, url, body, host="localhost:{}".format(port))
 
     def _open(self):
-        # Synapse'in sunucusu yalnizca "localhost" adiyla gelen istekleri kabul ediyor
-        # (127.0.0.1 ile "400 Invalid Hostname" donuyor)
         res = self._req("POST", "http://localhost:{}/razer/chromasdk".format(CHROMA_PORT), CHROMA_APP)
         uri = res.get("uri") if isinstance(res, dict) else None
         if not uri:
             raise RuntimeError("Chroma SDK oturum acmadi: {}".format(res))
         self.uri = uri.rstrip("/")
-        self.sent = None
-        # Synapse yeni oturumu hazirlarken cihazi bir an karartiyor ve o sirada gelen rengi yok
-        # sayiyor (klavye kapali kaliyordu). Biraz bekle, ilk saniyelerde rengi birkac kez gonder.
-        time.sleep(2.0)
-        self.opened = time.time()
-        self.last_beat = time.time()
-
-    def _close_session(self):
-        uri, self.uri, self.ok, self.sent = self.uri, None, False, None
-        if uri:
-            try:
-                self._req("DELETE", uri, timeout=1.0)
-            except Exception:
-                pass
-
-    def close(self):
-        try:
-            self._close_session()
-        except Exception:
-            pass
 
     def _send(self, rgb):
         body = {"effect": "CHROMA_STATIC", "param": {"color": chroma_color(rgb)}}
@@ -1612,76 +1731,279 @@ class ChromaBridge:
                 last = e
         if not ok:
             raise last
-        self.sent = rgb
-        self.last_send = time.time()
-        self.last_beat = time.time()
 
-    def _run(self):
-        while True:
-            self.event.wait(1.0)
-            self.event.clear()
-            with self.lock:
-                want, paused = self.want, self.paused
+    def _beat(self):
+        self._req("PUT", self.uri + "/heartbeat")
+
+    def _close(self):
+        uri, self.uri = self.uri, None
+        if uri:
+            self._req("DELETE", uri)
+
+
+LOGI_CLSID_KEY = r"SOFTWARE\Classes\CLSID\{a6519e67-7632-4375-afdf-caa889744403}\ServerBinary"
+LOGI_DLLS = (r"C:\Program Files\LGHUB\sdk_legacy_led_x64.dll",
+             r"C:\Program Files\Logitech Gaming Software\SDK\LED\x64\LogitechLed.dll")
+
+
+def logitech_dll_path():
+    """G HUB'in (ya da eski LGS'nin) kurdugu LED SDK DLL'i. Oyunlar da bunu bu kayitla bulur."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+        for view in (winreg.KEY_WOW64_64KEY, 0):
             try:
-                if paused or want is None:
-                    if self.uri:
-                        self._close_session()
-                    continue
-                if self.uri is None:
-                    if time.time() - self.last_try < 10:
-                        continue
-                    self.last_try = time.time()
-                    if not chroma_available():
-                        self.ok = False
-                        continue
-                    self._open()
-                    with self.lock:
-                        want = self.want
-                now = time.time()
-                if (want != self.sent or now - self.opened < 8 or now - self.last_send > 30):
-                    self._send(want)  # yeni renk; oturumun ilk saniyeleri; ya da ara ara tazele
-                elif time.time() - self.last_beat > 5:
-                    self._req("PUT", self.uri + "/heartbeat")
-                    self.last_beat = time.time()
-                self.ok = True
-            except Exception as e:
-                if time.time() - self.last_err > 300:  # kayit dosyasini doldurmasin
-                    self.last_err = time.time()
-                    log_error("Razer Synapse (Chroma): " + repr(e))
-                self.uri, self.ok, self.sent = None, False, None
+                with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, LOGI_CLSID_KEY, 0, winreg.KEY_READ | view) as k:
+                    p = winreg.QueryValueEx(k, "")[0]
+                if p and os.path.isfile(p):
+                    return p
+            except OSError:
+                pass
+    except Exception:
+        pass
+    for p in LOGI_DLLS:
+        if os.path.isfile(p):
+            return p
+    return None
 
 
-def start_chroma():
-    """Bu surecte Synapse koprusunu baslat (pencere ve arka plan yardimcisi kullanir)."""
-    if CHROMA["bridge"] is None and (sys.platform == "win32" or os.environ.get("RGB_CHROMA_TEST")):
-        CHROMA["bridge"] = ChromaBridge()
-    return CHROMA["bridge"]
+class LogitechBridge(VendorBridge):
+    key = "logitech"
+    title = "Logitech G HUB"
+    exes = ("lghub_agent.exe", "lghub.exe", "lcore.exe")
+    name_words = ("logitech",)
+    settle = 0.5
+    LOGI_DEVICETYPE_ALL = 0x7  # tek renkli + RGB + tus basina RGB
+
+    @classmethod
+    def available(cls):
+        return cls.app_running() and logitech_dll_path() is not None
+
+    def _thread_init(self):
+        self.dll = None
+
+    def _load(self):
+        import ctypes
+        dll = ctypes.CDLL(logitech_dll_path())
+        dll.LogiLedInit.restype = ctypes.c_bool
+        dll.LogiLedSetLighting.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        dll.LogiLedSetLighting.restype = ctypes.c_bool
+        return dll
+
+    def _open(self):
+        if self.dll is None:
+            self.dll = self._load()
+        if not self.dll.LogiLedInit():
+            raise RuntimeError("G HUB isik kontrolu vermedi (G HUB ayarlarinda uygulamalarin isigi "
+                               "kontrol etmesine izin verilmemis olabilir)")
+        try:
+            self.dll.LogiLedSetTargetDevice(self.LOGI_DEVICETYPE_ALL)
+        except Exception:
+            pass
+
+    def _send(self, rgb):
+        pct = [int(round(v * 100 / 255)) for v in rgb]  # SDK yuzde ister (0-100)
+        if not self.dll.LogiLedSetLighting(*pct):
+            raise RuntimeError("G HUB rengi kabul etmedi")
+
+    def _close(self):
+        if self.dll is not None:
+            self.dll.LogiLedShutdown()
+
+
+class AsusBridge(VendorBridge):
+    key = "asus"
+    title = "ASUS Armoury Crate"
+    exes = ("lightingservice.exe", "armourycrate.service.exe", "armourycrate.usersessionhelper.exe")
+    name_words = ("asus", "rog ", "tuf ", "aura")
+
+    def _thread_init(self):
+        import pythoncom  # pywin32
+        pythoncom.CoInitializeEx(0)  # Aura SDK cok is parcacikli COM ister
+        self.sdk = None
+
+    def _connect(self):
+        import win32com.client
+        return win32com.client.Dispatch("aura.sdk.1")
+
+    def _open(self):
+        self.sdk = self._connect()
+        self.sdk.SwitchMode()  # isik kontrolunu al
+        self.devs = list(self.sdk.Enumerate(0))  # 0 = tum cihazlar
+        if not self.devs:
+            raise RuntimeError("Aura cihaz bulunamadi")
+
+    def _send(self, rgb):
+        col = chroma_color(rgb)
+        for dev in self.devs:
+            for light in dev.Lights:
+                light.Color = col
+            dev.Apply()
+
+    def _close(self):
+        sdk, self.sdk = self.sdk, None
+        if sdk is not None:
+            try:
+                sdk.ReleaseControl(0)
+            except Exception:
+                pass
+
+
+SS_GAME = "RGB_TEMA_MERKEZI"
+_NUM = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
+# (olay, cihaz turu, bolgeler): GameSense standart bolgeleri. Her cihaz turu ayri olayla
+# baglanir; bilgisayarda o turde cihaz yoksa ya da tur desteklenmezse digerleri etkilenmez.
+SS_BINDINGS = (
+    ("RENK_KLAVYE", "rgb-per-key-zones", ("all",)),
+    ("RENK_FARE", "mouse", ("wheel", "logo")),
+    ("RENK_KULAKLIK", "headset", ("earcups",)),
+    ("RENK_1", "rgb-1-zone", _NUM[:1]),
+    ("RENK_2", "rgb-2-zone", _NUM[:2]),
+    ("RENK_3", "rgb-3-zone", _NUM[:3]),
+    ("RENK_5", "rgb-5-zone", _NUM[:5]),
+    ("RENK_8", "rgb-8-zone", _NUM[:8]),
+    ("RENK_12", "rgb-12-zone", _NUM[:12]),
+)
+
+
+def steelseries_address():
+    base = os.environ.get("PROGRAMDATA") or r"C:\ProgramData"
+    try:
+        with open(os.path.join(base, "SteelSeries", "SteelSeries Engine 3", "coreProps.json"), encoding="utf-8") as f:
+            addr = json.load(f).get("address")
+        return addr or None
+    except Exception:
+        return None
+
+
+class SteelSeriesBridge(VendorBridge):
+    key = "steelseries"
+    title = "SteelSeries GG"
+    exes = ("steelseriesgg.exe", "steelseriesengine.exe", "steelseriesggclient.exe", "steelseriesengine3.exe")
+    name_words = ("steelseries",)
+
+    @classmethod
+    def available(cls):
+        return cls.app_running() and steelseries_address() is not None
+
+    def _thread_init(self):
+        import urllib.request
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.events = []
+        self.tick = 0
+
+    def _post(self, path, body):
+        return _http_json(self.opener, "POST", "http://{}/{}".format(self.addr, path), body)
+
+    def _open(self):
+        self.addr = steelseries_address()
+        self._post("game_metadata", {"game": SS_GAME, "game_display_name": "RGB Tema Merkezi",
+                                     "developer": "Yusuf Yigit", "deinitialize_timer_length_ms": 60000})
+        self.events = []
+        for ev, dtype, zones in SS_BINDINGS:
+            handlers = [{"device-type": dtype, "zone": z, "mode": "context-color", "context-frame-key": "renk"}
+                        for z in zones]
+            try:
+                self._post("bind_game_event", {"game": SS_GAME, "event": ev, "min_value": 0, "max_value": 100,
+                                               "icon_id": 0, "value_optional": True, "handlers": handlers})
+                self.events.append(ev)
+            except Exception:
+                pass
+        if not self.events:
+            raise RuntimeError("GameSense olaylari baglanamadi")
+
+    def _send(self, rgb):
+        self.tick = (self.tick + 1) % 100
+        frame = {"renk": {"red": int(rgb[0]), "green": int(rgb[1]), "blue": int(rgb[2])}}
+        for ev in self.events:
+            self._post("game_event", {"game": SS_GAME, "event": ev, "data": {"value": self.tick, "frame": frame}})
+
+    def _beat(self):
+        self._post("game_heartbeat", {"game": SS_GAME})
+
+    def _close(self):
+        self._post("stop_game", {"game": SS_GAME})
+
+
+VENDORS = (RazerBridge, LogitechBridge, AsusBridge, SteelSeriesBridge)
+VENDOR_BY_KEY = {v.key: v for v in VENDORS}
+
+
+def start_bridges():
+    """Bu surecte uretici koprulerini baslat (pencere ve arka plan yardimcisi kullanir)."""
+    if sys.platform == "win32" or os.environ.get("RGB_CHROMA_TEST"):
+        for cls in VENDORS:
+            if cls.key not in BRIDGES:
+                BRIDGES[cls.key] = cls()
+    return BRIDGES
+
+
+def vendor_on(cls, settings=None):
+    """Bu markanin cihazlari uretici programi uzerinden mi yonetilecek? (5 sn onbellekli)"""
+    now = time.time()
+    t, v = _vendor_cache.get(cls.key, (0.0, False))
+    if now - t >= 5:
+        st = settings if settings is not None else load_settings()
+        v = bool(st.get("uyumlu_mod", True)) and cls.available()
+        _vendor_cache[cls.key] = (now, v)
+    b = BRIDGES.get(cls.key)
+    return v and not (b is not None and b.broken)
+
+
+def active_vendors(settings=None):
+    return [cls for cls in VENDORS if vendor_on(cls, settings)]
+
+
+def reset_vendor_cache():
+    _vendor_cache.clear()
+    _running_cache["t"] = 0.0
+
+
+def vendor_owner(dev_name, active):
+    for cls in active:
+        if cls.owns(dev_name):
+            return cls
+    return None
+
+
+def vendor_out(settings, cls, out_fn=None, scale=None):
+    """Bir uretici programina gidecek renk: o markanin (OpenRGB'de gorulen) cihazinin kalibrasyonuyla."""
+    devs = settings.get("cihazlar") or {}
+    names = [n for n in devs if cls.owns(n)]
+    name = names[0] if names else cls.title
+    cal = devs.get(name) or default_cal_for(name)
+    if scale is None:
+        scale = master_scale(settings)
+    base = out_fn(name, cal) if out_fn else calibrate(hex_to_rgb(settings["hedef"]), cal)
+    return tuple(int(round(max(0, min(255, v * scale)))) for v in base)
 
 
 def razer_out(settings):
-    """Arka plan yardimcisinin Synapse'e gonderecegi renk (Razer cihazinin kalibrasyonuyla)."""
-    names = [n for n in (settings.get("cihazlar") or {}) if is_razer(n)]
-    name = names[0] if names else "Razer"
-    cal = (settings.get("cihazlar") or {}).get(name) or default_cal_for(name)
-    scale = master_scale(settings)
-    return tuple(int(round(max(0, min(255, v * scale)))) for v in calibrate(hex_to_rgb(settings["hedef"]), cal))
+    return vendor_out(settings, RazerBridge)
 
 
-def chroma_hold_loop(bridge):
-    """Arka plan yardimcisi: pencere kapaliyken Synapse'teki rengi tutar. Pencere acikken
-    renkleri o gonderir; iki oturum birbirini ezmesin diye burada oturumu kapatiriz."""
+def bridges_hold_loop():
+    """Arka plan yardimcisi: pencere kapaliyken uretici programlarindaki rengi tutar. Pencere
+    acikken renkleri o gonderir; iki oturum birbirini ezmesin diye burada oturumlari kapatiriz."""
     while True:
         try:
             st = load_settings()
             if not st.get("arkaplan", True):
-                bridge.close()
+                for b in BRIDGES.values():
+                    b.close()
                 return
-            if gui_running() or not chroma_on(st):
-                bridge.pause(True)
-            else:
-                bridge.set_color(razer_out(st))
+            gui = gui_running()
+            for cls in VENDORS:
+                b = BRIDGES.get(cls.key)
+                if b is None:
+                    continue
+                if gui or not vendor_on(cls, st):
+                    b.pause(True)
+                else:
+                    b.set_color(vendor_out(st, cls))
         except Exception as e:
-            log_error("Synapse renk tutma: " + repr(e))
+            log_error("uretici renk tutma: " + repr(e))
         time.sleep(3)
 
 
@@ -1703,20 +2025,21 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
     if scale is None:
         scale = master_scale(settings)
     results = []
-    via_chroma = chroma_on(settings)
-    chroma_sent = False
+    active = active_vendors(settings)
+    vendor_sent = set()
     for dev in client.devices:
         cal = settings["cihazlar"].get(dev.name) or default_cal_for(dev.name)
         settings["cihazlar"][dev.name] = cal
         out = out_fn(dev.name, cal) if out_fn else calibrate(target, cal)
         out = tuple(int(round(max(0, min(255, v * scale)))) for v in out)
-        if via_chroma and is_razer(dev.name):
-            # Synapse yonetiyor: rengi onun kanalindan gonder (bu surecte kopru yoksa arka plan
-            # yardimcisi gonderir); OpenRGB ile dokunma
-            bridge = CHROMA["bridge"]
-            if bridge is not None and not chroma_sent:
+        owner = vendor_owner(dev.name, active)
+        if owner is not None:
+            # Ureticinin programi yonetiyor: rengi onun kanalindan gonder (bu surecte kopru yoksa
+            # arka plan yardimcisi gonderir); OpenRGB ile dokunma
+            bridge = BRIDGES.get(owner.key)
+            if bridge is not None and owner.key not in vendor_sent:
                 bridge.set_color(out)
-                chroma_sent = True
+                vendor_sent.add(owner.key)
             results.append((dev.name, out, None))
             continue
         if prepare:
@@ -1728,6 +2051,12 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
             if log:
                 log_error("{}: {}\n{}".format(dev.name, repr(e), traceback.format_exc()))
             results.append((dev.name, out, e))
+    # OpenRGB'nin hic gormedigi (ya da ureticinin programi yuzunden goremedigi) cihazlar icin de
+    # uretici programina rengi gonder
+    for cls in active:
+        bridge = BRIDGES.get(cls.key)
+        if bridge is not None and cls.key not in vendor_sent:
+            bridge.set_color(vendor_out(settings, cls, out_fn, scale))
     return results
 
 
@@ -2373,9 +2702,9 @@ def run_gui():
         return
 
     try:
-        start_chroma()
+        start_bridges()
     except Exception as e:
-        log_error("Synapse koprusu: " + repr(e))
+        log_error("uretici kopruleri: " + repr(e))
 
     def _wake_bg():
         try:

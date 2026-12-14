@@ -109,11 +109,11 @@ EN_EXTRA = {
     "bu program ışıkları kendi rengine çeviriyor; renkler arada eski haline dönebilir. Bu programın başka özelliklerini (makro, tuş, DPI) kullanıyorsan kalabilir; kullanmıyorsan kaldırabilirsin.":
         "this app switches the lights to its own colors; they may sometimes revert. If you use its other features (macros, keys, DPI) keep it; otherwise you can uninstall it.",
     "Üretici uygulamaları": "Manufacturer apps",
-    "Razer Synapse ile birlikte çalış": "Work together with Razer Synapse",
-    "Synapse açıkken Razer cihazlarının rengi Synapse'in resmi kanalından (Chroma) gönderilir; Synapse'in makro ve diğer ayarları yerinde kalır.":
-        "While Synapse is running, Razer devices get their color through Synapse's official channel (Chroma); its macros and other settings stay as they are.",
-    "Synapse ile birlikte çalışılıyor": "Working together with Synapse",
-    "Synapse bulunamadı; Razer cihazları OpenRGB ile yönetiliyor": "Synapse not found; Razer devices are controlled through OpenRGB",
+    "Üretici uygulamalarıyla birlikte çalış": "Work together with manufacturer apps",
+    "Razer Synapse, Logitech G HUB, ASUS Armoury Crate ve SteelSeries GG açıksa o markanın cihazlarına renk, uygulamanın kendi resmi kanalından gönderilir; makro, DPI ve tuş ayarların yerinde kalır.":
+        "If Razer Synapse, Logitech G HUB, ASUS Armoury Crate or SteelSeries GG is running, that brand's devices get their color through the app's own official channel; your macros, DPI and key settings stay.",
+    "Birlikte çalışılıyor: {}": "Working together with: {}",
+    "Açık üretici uygulaması yok; tüm cihazlar OpenRGB ile yönetiliyor": "No manufacturer app running; all devices are controlled through OpenRGB",
     "Gösterilmeyen uyarıları geri getir": "Bring back hidden warnings",
     "Geri getir": "Restore",
     "Uyarılar geri getirildi.": "Warnings restored.",
@@ -1518,12 +1518,12 @@ class MainWindow(FluentWindow):
             with self.engine.lock:
                 self.settings["uyumlu_mod"] = bool(v)
             self.save()
-            self.m._chroma_cache["t"] = 0.0
+            self.m.reset_vendor_cache()
             self.engine.request()
             QTimer.singleShot(400, self.refresh_coop)
         self.coop_status = CaptionLabel("")
-        g2.addSettingCard(card_with(FIF.LINK, T("Razer Synapse ile birlikte çalış"),
-                                    T("Synapse açıkken Razer cihazlarının rengi Synapse'in resmi kanalından (Chroma) gönderilir; Synapse'in makro ve diğer ayarları yerinde kalır."),
+        g2.addSettingCard(card_with(FIF.LINK, T("Üretici uygulamalarıyla birlikte çalış"),
+                                    T("Razer Synapse, Logitech G HUB, ASUS Armoury Crate ve SteelSeries GG açıksa o markanın cihazlarına renk, uygulamanın kendi resmi kanalından gönderilir; makro, DPI ve tuş ayarların yerinde kalır."),
                                     [self.coop_status, switch(self.settings.get("uyumlu_mod", True), coop, self.m)]))
 
         def restore():
@@ -1536,6 +1536,9 @@ class MainWindow(FluentWindow):
         rb.clicked.connect(restore)
         g2.addSettingCard(card_with(FIF.HISTORY, T("Gösterilmeyen uyarıları geri getir"), None, [rb]))
         QTimer.singleShot(1500, self.refresh_coop)
+        self._coop_timer = QTimer(self)
+        self._coop_timer.timeout.connect(self.refresh_coop)
+        self._coop_timer.start(15000)  # uretici programi sonradan acilip kapanabilir
         self.dev_page = pg
         self.build_device_tabs()
         return pg
@@ -1544,9 +1547,9 @@ class MainWindow(FluentWindow):
         T, m = self.T, self.m
 
         def work():
-            on = bool(self.settings.get("uyumlu_mod", True)) and m.chroma_available()
-            txt = T("Synapse ile birlikte çalışılıyor") if on else (
-                T("Synapse bulunamadı; Razer cihazları OpenRGB ile yönetiliyor") if self.settings.get("uyumlu_mod", True) else "")
+            names = m.coop_status(self.settings) if self.settings.get("uyumlu_mod", True) else []
+            txt = T("Birlikte çalışılıyor: {}").format(", ".join(names)) if names else (
+                T("Açık üretici uygulaması yok; tüm cihazlar OpenRGB ile yönetiliyor") if self.settings.get("uyumlu_mod", True) else "")
             self.bridge.call.emit(lambda: self.coop_status.setText(txt))
         threading.Thread(target=work, daemon=True).start()
 
