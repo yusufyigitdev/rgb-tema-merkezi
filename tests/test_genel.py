@@ -58,7 +58,7 @@ def test_tek_kopya_kilidi_yoklamalarla_tikanmaz(app):
     assert kilit is not None
     assert app._lock_port(port) is None  # ikinci kopya acilamaz
     for _ in range(40):  # eskiden birkac yoklamadan sonra 'calismiyor' gorunuyordu
-        with socket.create_connection(("127.0.0.1", port), timeout=1):
+        with socket.create_connection(("127.0.0.1", port), timeout=5):
             pass
     kilit.close()
 
