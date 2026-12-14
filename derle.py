@@ -49,6 +49,7 @@ def build():
         "--hidden-import", "arayuz",
         "--collect-submodules", "qfluentwidgets",
         "--collect-data", "qfluentwidgets",
+        "--collect-submodules", "darkdetect",  # Windows acik/koyu mod algilama (yoksa hep acik sanir)
         # kullanilmayan buyuk Qt parcalari pakete girmesin
         "--exclude-module", "PySide6.QtWebEngineCore", "--exclude-module", "PySide6.QtWebEngineWidgets",
         "--exclude-module", "PySide6.QtQml", "--exclude-module", "PySide6.QtQuick", "--exclude-module", "PySide6.Qt3DCore",
