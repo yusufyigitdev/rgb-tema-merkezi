@@ -65,20 +65,21 @@ jobs:
       - name: Kurulum / güncelleme / kaldırma testi
         shell: pwsh
         run: |
+          # Not: -Wait kullanilmaz; kurulumun baslattigi arka plan yardimcisi hic kapanmadigi icin bekler durur
           $setup = (Get-ChildItem dist\*kurulum.exe | Select-Object -First 1).FullName
           $args_ = '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/MERGETASKS="!surucu,!masaustu"'
-          $p = Start-Process $setup -ArgumentList ($args_ + '/LOG=kur1.txt') -Wait -PassThru
+          $p = Start-Process $setup -ArgumentList ($args_ + '/LOG=kur1.txt') -PassThru; $p.WaitForExit()
           if ($p.ExitCode -ne 0) { Get-Content kur1.txt -Tail 30; throw "ilk kurulum basarisiz: $($p.ExitCode)" }
           Start-Sleep 8
           $calisan = Get-Process -Name "RGB Tema Merkezi" -ErrorAction SilentlyContinue
           if (-not $calisan) { throw "arka plan yardimcisi kurulumdan sonra baslamadi" }
-          $p = Start-Process $setup -ArgumentList ($args_ + '/LOG=kur2.txt') -Wait -PassThru
+          $p = Start-Process $setup -ArgumentList ($args_ + '/LOG=kur2.txt') -PassThru; $p.WaitForExit()
           if ($p.ExitCode -ne 0) { Get-Content kur2.txt -Tail 30; throw "program calisirken guncelleme basarisiz: $($p.ExitCode)" }
           Start-Sleep 5
           $app = Join-Path $env:LOCALAPPDATA "Programs\RGB Tema Merkezi"
-          $p = Start-Process (Join-Path $app "unins000.exe") -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          $p = Start-Process (Join-Path $app "unins000.exe") -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru; $p.WaitForExit()
           if ($p.ExitCode -ne 0) { throw "kaldirma basarisiz: $($p.ExitCode)" }
-          Start-Sleep 3
+          for ($i = 0; $i -lt 30 -and (Test-Path (Join-Path $app "RGB Tema Merkezi.exe")); $i++) { Start-Sleep 1 }
           if (Test-Path (Join-Path $app "RGB Tema Merkezi.exe")) { throw "kaldirmadan sonra program dosyasi kaldi" }
           Write-Host "Kurulum, calisirken guncelleme ve kaldirma: TAMAM"
 
