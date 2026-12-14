@@ -64,20 +64,34 @@ def test_tek_kopya_kilidi_yoklamalarla_tikanmaz(app):
 
 
 def test_donanima_kayit_yalnizca_degisince(app):
-    class Dev:
-        def __init__(self, name):
-            self.name, self.saves = name, 0
+    class Mode:
+        def __init__(self, name, flags):
+            self.name, self.flags, self.color_mode = name, flags, 3
 
-        def save_mode(self):
-            self.saves += 1
+    class Dev:
+        def __init__(self, name, savable):
+            self.name = name
+            self.modes = [Mode("Direct", 32), Mode("Static", 304 if savable else 64)]
+            self.log = []
+            self.leds, self.zones = [0], []
+
+        def set_mode(self, md, save=False):
+            self.log.append((md.name, save, md.color_mode))
+
+        def set_color(self, c, fast=False):
+            self.log.append(("renk",))
 
     class Cl:
-        devices = [Dev("Fan"), Dev("Mouse")]
-    s = {"cihazlar": {"Fan": {"r": 1.0}, "Mouse": {"r": 1.0}}}
-    res = [("Fan", (10, 20, 30), None), ("Mouse", (10, 20, 30), None)]
+        devices = [Dev("Anakart", True), Dev("Klavye", False)]
+    s = {"cihazlar": {"Anakart": {"r": 1.0}, "Klavye": {"r": 1.0}}}
+    res = [("Anakart", (10, 20, 30), None), ("Klavye", (10, 20, 30), None)]
     assert app.save_to_hardware(Cl, s, res) is True
+    fan, kb = Cl.devices
+    # kaydedilebilir moda gec, renk yaz, kaydet, canli moda (Direct) don ve rengi yeniden yaz
+    assert fan.log == [("Static", False, 1), ("renk",), ("Static", True, 1), ("Direct", False, 3), ("renk",)]
+    assert kb.log == []  # kayit desteklemeyen cihaza dokunulmaz
+    fan.log.clear()
     assert app.save_to_hardware(Cl, s, res) is False  # ayni renk: hafizaya tekrar yazilmaz
-    assert [d.saves for d in Cl.devices] == [1, 1]
-    res2 = [("Fan", (40, 50, 60), None), ("Mouse", (10, 20, 30), RuntimeError("x"))]
-    app.save_to_hardware(Cl, s, res2)
-    assert [d.saves for d in Cl.devices] == [2, 1]
+    assert fan.log == []
+    app.save_to_hardware(Cl, s, [("Anakart", (40, 50, 60), None)])
+    assert ("Static", True, 1) in fan.log

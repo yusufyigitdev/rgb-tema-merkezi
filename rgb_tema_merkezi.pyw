@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.4.1"
+VERSION = "1.4.2"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1275,11 +1275,27 @@ def prepare_device(dev):
     return None
 
 
+MODE_FLAG_PER_LED = 1 << 5
+MODE_FLAG_MANUAL_SAVE = 1 << 8  # OpenRGB: bu mod cihazin kendi hafizasina kaydedilebilir
+
+
+def hardware_save_mode(dev):
+    """Cihazin hafizasina kaydedilebilen, LED basina renk alan modu (ornek: MSI anakartta 'Static').
+    'Direct' modu (canli kontrol) hafizaya kaydedilemez; acilista eski renk o yuzden gorunuyordu."""
+    for i, md in enumerate(dev.modes):
+        fl = int(md.flags or 0)
+        if fl & MODE_FLAG_MANUAL_SAVE and fl & MODE_FLAG_PER_LED:
+            return i
+    return None
+
+
 def save_to_hardware(client, settings, results):
-    """Sabit rengi cihazlarin kendi hafizasina yaz. Boylece bilgisayar acilirken, program ve
-    OpenRGB daha calismadan once de (BIOS ekranindan itibaren) fanlar ve mouse dogru renkte yanar.
-    Hafizayi yormamak icin yalnizca renk ya da ayar degistiyse yazar."""
+    """Sabit rengi cihazlarin kendi hafizasina yaz. Boylece bilgisayar acilirken, kapanirken ve
+    program ya da OpenRGB calismadan once de (BIOS ekranindan itibaren) dogru renk yanar.
+    Hafizayi yormamak icin yalnizca renk ya da ayar degistiyse yazar. Cihaz kisa bir an kaydedilebilir
+    moda gecer, renk yazilir, sonra canli kontrol moduna (Direct) geri doner."""
     import zlib
+    from openrgb.utils import ModeColors
     saved = settings.setdefault("donanim_kayit", {})
     by_name = {name: (out, err) for name, out, err in results}
     changed = False
@@ -1287,16 +1303,32 @@ def save_to_hardware(client, settings, results):
         out, err = by_name.get(dev.name, (None, True))
         if out is None or err:
             continue
-        cal = (settings.get("cihazlar") or {}).get(dev.name) or {}
-        key = "{}:{}".format(rgb_to_hex(out), zlib.crc32(json.dumps(cal, sort_keys=True).encode()))
+        idx = hardware_save_mode(dev)
+        if idx is None:
+            continue  # bu cihaz hafizaya kayit desteklemiyor
+        cal = (settings.get("cihazlar") or {}).get(dev.name) or default_cal_for(dev.name)
+        key = "v2:{}:{}".format(rgb_to_hex(out), zlib.crc32(json.dumps(cal, sort_keys=True).encode()))
         if saved.get(dev.name) == key:
             continue
+        names = [m_.name.lower() for m_ in dev.modes]
+        live = names.index("direct") if "direct" in names else None
         try:
-            dev.save_mode()
+            md = dev.modes[idx]
+            md.color_mode = ModeColors.PER_LED
+            dev.set_mode(md)
+            send_device_color(dev, out, cal)
+            dev.set_mode(md, save=True)
             saved[dev.name] = key
             changed = True
         except Exception as e:
             log_error("donanima kayit ({}): {}".format(dev.name, repr(e)))
+        finally:
+            if live is not None:
+                try:
+                    dev.set_mode(dev.modes[live])
+                    send_device_color(dev, out, cal)
+                except Exception as e:
+                    log_error("canli moda donus ({}): {}".format(dev.name, repr(e)))
     return changed
 
 
@@ -1382,6 +1414,18 @@ def install_crash_logging():
     threading.excepthook = thook
 
 
+def send_device_color(dev, out, cal):
+    """Bir cihaza rengi gonder: LED basina, bolge basina ya da tek renk (kalibrasyona gore)."""
+    led_cal = cal.get("ledler") or {}
+    zone_cal = cal.get("bolgeler") or {}
+    if led_cal and len(dev.leds) <= MAX_LED_SLIDERS:
+        apply_leds(dev, out, led_cal)
+    elif zone_cal and len(dev.zones) > 1:
+        apply_zones(dev, out, zone_cal)
+    else:
+        apply_to_device(dev, out)
+
+
 def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True):
     import traceback
     target = hex_to_rgb(settings["hedef"])
@@ -1396,14 +1440,7 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
         out = out_fn(dev.name, cal) if out_fn else calibrate(target, cal)
         out = tuple(int(round(max(0, min(255, v * scale)))) for v in out)
         try:
-            led_cal = cal.get("ledler") or {}
-            zone_cal = cal.get("bolgeler") or {}
-            if led_cal and len(dev.leds) <= MAX_LED_SLIDERS:
-                apply_leds(dev, out, led_cal)
-            elif zone_cal and len(dev.zones) > 1:
-                apply_zones(dev, out, zone_cal)
-            else:
-                apply_to_device(dev, out)
+            send_device_color(dev, out, cal)
             results.append((dev.name, out, None))
         except Exception as e:
             if log:
