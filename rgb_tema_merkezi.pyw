@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -52,8 +52,9 @@ PORT = 6742
 def ensure_openrgb_package():
     if BASE_DIR not in sys.path:
         sys.path.insert(0, BASE_DIR)  # programla gelen openrgb kutuphanesi
+    import importlib
     try:
-        import openrgb  # noqa: F401
+        importlib.import_module("openrgb")
         return True
     except ImportError:
         pass
@@ -63,7 +64,7 @@ def ensure_openrgb_package():
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        import openrgb  # noqa: F401
+        importlib.import_module("openrgb")
         return True
     except Exception:
         return False
@@ -1017,7 +1018,6 @@ def neutral_cal_from(base):
 
 def switch_profile(settings, new_hex):
     """Her hedef renk kendi kalibrasyonunu saklar."""
-    import copy
     prof = settings.setdefault("profiller", {})
     prof[settings["hedef"]] = settings["cihazlar"]
     if new_hex not in prof:
@@ -1033,30 +1033,139 @@ def default_cal_for(name):
     return dict(NEUTRAL_CAL)
 
 
+SETTINGS_BACKUP = SETTINGS_PATH[:-5] + ".yedek.json"
+# Arka plan parcalarinin (yardimci, zamanlanmis gorev) yazdigi anahtarlar: pencerenin bellekteki
+# eski kopyasi bunlari ezmesin.
+BG_KEYS = ("son_mod", "ertele_bitis", "gece_modu")
+GUI_SETTINGS = {"obj": None}
+
+
+class _SettingsLock:
+    """Pencere, arka plan yardimcisi ve gorevler ayni dosyaya ayni anda yazmasin (surecler arasi kilit)."""
+
+    def __enter__(self):
+        self.f = open(SETTINGS_PATH + ".lock", "a+")
+        try:
+            if os.name == "nt":
+                import msvcrt
+                for _ in range(50):
+                    try:
+                        self.f.seek(0)
+                        msvcrt.locking(self.f.fileno(), msvcrt.LK_NBLCK, 1)
+                        self.locked = True
+                        break
+                    except OSError:
+                        time.sleep(0.1)
+                else:
+                    self.locked = False
+            else:
+                import fcntl
+                fcntl.flock(self.f.fileno(), fcntl.LOCK_EX)
+                self.locked = True
+        except Exception:
+            self.locked = False
+        return self
+
+    def __exit__(self, *a):
+        try:
+            if self.locked:
+                if os.name == "nt":
+                    import msvcrt
+                    self.f.seek(0)
+                    msvcrt.locking(self.f.fileno(), msvcrt.LK_UNLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(self.f.fileno(), fcntl.LOCK_UN)
+        finally:
+            self.f.close()
+
+
+def _read_json(path):
+    for i in range(20):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            break
+        except PermissionError:  # o an yerine yenisi konuyor
+            if i == 19:
+                raise
+            time.sleep(0.05)
+    if not isinstance(data, dict):
+        raise ValueError("ayar dosyasi sozluk degil")
+    return data
+
+
+def _normalize_settings(data):
+    data.setdefault("hedef", "#A8E6FF")
+    data.setdefault("cihazlar", {})
+    prof = data.setdefault("profiller", {})
+    if not prof and data["cihazlar"] and data["hedef"] == "#834633":  # en eski surum
+        import copy
+        prof[data["hedef"]] = data["cihazlar"]
+        # Kahve ve sicak beyaz bugune kadarki (kahve icin yapilmis) ayarla baslasin
+        prof.setdefault("#834633", copy.deepcopy(data["cihazlar"]))
+        prof.setdefault("#FFD8A8", copy.deepcopy(data["cihazlar"]))
+    data["cihazlar"] = prof.setdefault(data["hedef"], data["cihazlar"])
+    return data
+
+
 def load_settings():
     if os.path.exists(SETTINGS_PATH):
         try:
-            with open(SETTINGS_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            data.setdefault("hedef", "#A8E6FF")
-            data.setdefault("cihazlar", {})
-            prof = data.setdefault("profiller", {})
-            if not prof and data["cihazlar"] and data["hedef"] == "#834633":  # en eski surum
-                import copy
-                prof[data["hedef"]] = data["cihazlar"]
-                # Kahve ve sicak beyaz bugune kadarki (kahve icin yapilmis) ayarla baslasin
-                prof.setdefault("#834633", copy.deepcopy(data["cihazlar"]))
-                prof.setdefault("#FFD8A8", copy.deepcopy(data["cihazlar"]))
-            data["cihazlar"] = prof.setdefault(data["hedef"], data["cihazlar"])
-            return data
-        except Exception:
-            pass
+            return _normalize_settings(_read_json(SETTINGS_PATH))
+        except Exception as e:
+            # Dosya bozuk: yedekten kurtar; bozuk dosyayi ezmeden kenara al
+            log_error("ayar dosyasi okunamadi: " + repr(e))
+            try:
+                data = _normalize_settings(_read_json(SETTINGS_BACKUP))
+                try:
+                    os.replace(SETTINGS_PATH, SETTINGS_PATH + ".bozuk-" + time.strftime("%Y%m%d-%H%M%S"))
+                except OSError:
+                    pass
+                save_settings(data)
+                log_error("ayarlar yedekten kurtarildi")
+                return data
+            except Exception as e2:
+                log_error("ayar yedegi de okunamadi: " + repr(e2))
     return {"hedef": "#A8E6FF", "tema": "Buz mavisi", "cihazlar": {}, "profiller": {}}
 
 
 def save_settings(data):
-    with open(SETTINGS_PATH, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+    """Kilitli ve atomik kayit: once gecici dosyaya yazar, sonra tek hamlede yerine koyar.
+    Elektrik kesilse ya da iki parca ayni anda yazsa bile dosya yarim kalmaz."""
+    with _SettingsLock():
+        if data is GUI_SETTINGS["obj"] and os.path.exists(SETTINGS_PATH):
+            try:
+                disk = _read_json(SETTINGS_PATH)
+                for k in BG_KEYS:
+                    if k in disk:
+                        data[k] = disk[k]
+            except Exception:
+                pass
+        text = json.dumps(data, ensure_ascii=False, indent=2)
+        tmp = SETTINGS_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+        if os.path.exists(SETTINGS_PATH):
+            try:
+                _read_json(SETTINGS_PATH)  # sadece saglam dosya yedeklenir
+                import shutil
+                shutil.copyfile(SETTINGS_PATH, SETTINGS_BACKUP)
+            except Exception:
+                pass
+        for i in range(40):  # Windows'ta baska bir parca dosyayi o an okuyorsa kisa bir sure bekle
+            try:
+                os.replace(tmp, SETTINGS_PATH)
+                break
+            except PermissionError:
+                if i == 39:
+                    raise
+                time.sleep(0.05)
 
 
 # ----------------------------------------------------------------------------
@@ -1205,12 +1314,37 @@ def apply_to_device(dev, rgb):
 LOG_PATH = os.path.join(DATA_DIR, "rgb_tema_hata.log")
 
 
+LOG_MAX = 512 * 1024  # kayit dosyasi bu boyutu gecince eskisi .1 olarak saklanir
+
+
 def log_error(text):
     try:
+        os.makedirs(DATA_DIR, exist_ok=True)
+        if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > LOG_MAX:
+            os.replace(LOG_PATH, LOG_PATH + ".1")
+        role = next((a for a in sys.argv[1:] if a.startswith("--")), "pencere")
         with open(LOG_PATH, "a", encoding="utf-8") as f:
-            f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + text + "\n")
+            f.write("{} [{} {} pid {}] {}\n".format(time.strftime("%Y-%m-%d %H:%M:%S"), VERSION, role,
+                                                     os.getpid(), text))
     except Exception:
         pass
+
+
+def install_crash_logging():
+    """Yakalanmamis her hatayi (ana akista ve is parcaciklarinda) kayda gecir."""
+    import threading
+    import traceback
+
+    def hook(et, ev, tb):
+        log_error("BEKLENMEYEN HATA:\n" + "".join(traceback.format_exception(et, ev, tb)))
+    sys.excepthook = hook
+
+    def thook(args):
+        if args.exc_type is SystemExit:
+            return
+        log_error("BEKLENMEYEN HATA ({}):\n".format(getattr(args.thread, "name", "?")) +
+                  "".join(traceback.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
+    threading.excepthook = thook
 
 
 def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True):
@@ -1634,6 +1768,8 @@ def logo_pixels(n, accent, bg):
 # Tk'ye giden her "text" bu sözlükten çevrilir.
 # ----------------------------------------------------------------------------
 EN = {
+    "Ayar ve hata kaydı klasörünü aç": "Open settings and log folder",
+    "Beklenmeyen bir hata oldu; ayrıntı hata kaydında.": "An unexpected error occurred; details are in the log.",
     "Ertele": "Postpone",
     "1 saat": "1 hour",
     "3 saat": "3 hours",
@@ -1900,7 +2036,17 @@ def run_gui():
         pass
 
     settings = load_settings()
+    GUI_SETTINGS["obj"] = settings  # kaydederken arka planin yazdigi anahtarlari ezme
     root = tk.Tk()
+
+    def tk_error(et, ev, tb):  # pencere icindeki bir tiklamada hata olursa program kapanmasin, kayda gecsin
+        import traceback
+        log_error("arayuz hatasi:\n" + "".join(traceback.format_exception(et, ev, tb)))
+        try:
+            set_status("Beklenmeyen bir hata oldu; ayrıntı hata kaydında.", error=True)
+        except Exception:
+            pass
+    root.report_callback_exception = tk_error
     root.title(T("RGB Tema Merkezi"))
     S = max(1.0, root.winfo_fpixels("1i") / 96.0)
 
@@ -3488,6 +3634,7 @@ def run_gui():
                    "pencere açılmadan, arka planda")
         r = row(b, 10)
         Pill(r, "Masaüstüne kısayol oluştur", lambda: run_bg(make_shortcut, "Masaüstüne kısayol oluşturuldu.")).pack(side="left")
+    Pill(r, "Ayar ve hata kaydı klasörünü aç", lambda: os.startfile(DATA_DIR)).pack(side="left", padx=(px(6), 0))
     lbl(r, "Ayarların burada saklanır: " + DATA_DIR, muted=True).pack(side="left", padx=px(12))
 
     km_card, b = card(p, "Kişiselleştirme Merkezi",
@@ -3930,6 +4077,7 @@ def run_headless(wake=False):
 if __name__ == "__main__":
     import warnings
     warnings.filterwarnings("ignore")
+    install_crash_logging()
     if not ensure_openrgb_package():
         try:
             import tkinter as tk

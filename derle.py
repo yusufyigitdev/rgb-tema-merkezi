@@ -28,7 +28,8 @@ def version():
 
 def ensure_pyinstaller():
     try:
-        import PyInstaller  # noqa: F401
+        import importlib
+        importlib.import_module("PyInstaller")
     except ImportError:
         print("PyInstaller kuruluyor...")
         subprocess.check_call([sys.executable, "-m", "pip", "install", "--user", "pyinstaller"])
