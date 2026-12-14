@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.4.0"
+VERSION = "1.4.1"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1273,6 +1273,31 @@ def prepare_device(dev):
                 pass
             return wanted
     return None
+
+
+def save_to_hardware(client, settings, results):
+    """Sabit rengi cihazlarin kendi hafizasina yaz. Boylece bilgisayar acilirken, program ve
+    OpenRGB daha calismadan once de (BIOS ekranindan itibaren) fanlar ve mouse dogru renkte yanar.
+    Hafizayi yormamak icin yalnizca renk ya da ayar degistiyse yazar."""
+    import zlib
+    saved = settings.setdefault("donanim_kayit", {})
+    by_name = {name: (out, err) for name, out, err in results}
+    changed = False
+    for dev in client.devices:
+        out, err = by_name.get(dev.name, (None, True))
+        if out is None or err:
+            continue
+        cal = (settings.get("cihazlar") or {}).get(dev.name) or {}
+        key = "{}:{}".format(rgb_to_hex(out), zlib.crc32(json.dumps(cal, sort_keys=True).encode()))
+        if saved.get(dev.name) == key:
+            continue
+        try:
+            dev.save_mode()
+            saved[dev.name] = key
+            changed = True
+        except Exception as e:
+            log_error("donanima kayit ({}): {}".format(dev.name, repr(e)))
+    return changed
 
 
 MAX_LED_SLIDERS = 8  # bu kadar ya da daha az LED'i olan cihazlarda LED basina ayar gosterilir
@@ -4069,9 +4094,14 @@ def run_headless(wake=False):
         try:
             client = connect(retries=15 if i == 0 else 2, wait=4.0 if i == 0 else 3.0)
             settings = load_settings()
-            apply_all(client, settings, prepare=True)
-            save_settings(settings)
+            results = apply_all(client, settings, prepare=True)
             seen = {d.name for d in client.devices}
+            if known <= seen and elapsed >= 20:
+                try:  # renk oturdu: bir sonraki acilis icin cihaz hafizasina da yaz
+                    save_to_hardware(client, settings, results)
+                except Exception as e:
+                    log_error("donanima kayit: " + repr(e))
+            save_settings(settings)
             try:
                 client.disconnect()
             except Exception:

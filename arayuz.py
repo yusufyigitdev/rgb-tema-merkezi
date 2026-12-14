@@ -254,6 +254,8 @@ class LightEngine:
         t0 = time.perf_counter()
         last_post = last_static = 0.0
         sent_static = False
+        save_at = 0.0
+        last_results = None
         dark_bg = "#202020"
         while True:
             with self.lock:
@@ -306,6 +308,13 @@ class LightEngine:
                     fade = None
                     sent_static = False
                 if not fade and sent_static:
+                    if save_at and now >= save_at and last_results and not stop:
+                        save_at = 0.0
+                        try:  # renk birkac saniye sabit kaldi: cihaz hafizasina da yaz
+                            with self.lock:
+                                m.save_to_hardware(client, self.settings, last_results)
+                        except Exception as e:
+                            m.log_error("donanima kayit: " + repr(e))
                     if stop:
                         break
                     if now - last_static < 30.0:
@@ -324,6 +333,8 @@ class LightEngine:
                     out_fn = None
                     preview = target
                     sent_static = True
+                    if now - last_static > 29.0 or not save_at:
+                        save_at = now + 4.0
                     last_static = now
             elif mode == "nefes":
                 period = 9.0 - 7.0 * hiz
@@ -365,6 +376,9 @@ class LightEngine:
                 self.out.put(("koptu", None))
                 time.sleep(1.0)
                 continue
+            last_results = results
+            if mode != "sabit" or fade:
+                save_at = 0.0  # efekt ya da gecis suruyor: kaydetme
             if now - last_post > 0.25 or (mode == "sabit" and not fade):
                 self.out.put(("sonuc", results))
                 last_post = now

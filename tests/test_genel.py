@@ -61,3 +61,23 @@ def test_tek_kopya_kilidi_yoklamalarla_tikanmaz(app):
         with socket.create_connection(("127.0.0.1", port), timeout=1):
             pass
     kilit.close()
+
+
+def test_donanima_kayit_yalnizca_degisince(app):
+    class Dev:
+        def __init__(self, name):
+            self.name, self.saves = name, 0
+
+        def save_mode(self):
+            self.saves += 1
+
+    class Cl:
+        devices = [Dev("Fan"), Dev("Mouse")]
+    s = {"cihazlar": {"Fan": {"r": 1.0}, "Mouse": {"r": 1.0}}}
+    res = [("Fan", (10, 20, 30), None), ("Mouse", (10, 20, 30), None)]
+    assert app.save_to_hardware(Cl, s, res) is True
+    assert app.save_to_hardware(Cl, s, res) is False  # ayni renk: hafizaya tekrar yazilmaz
+    assert [d.saves for d in Cl.devices] == [1, 1]
+    res2 = [("Fan", (40, 50, 60), None), ("Mouse", (10, 20, 30), RuntimeError("x"))]
+    app.save_to_hardware(Cl, s, res2)
+    assert [d.saves for d in Cl.devices] == [2, 1]
