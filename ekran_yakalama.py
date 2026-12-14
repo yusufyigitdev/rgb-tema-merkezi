@@ -9,6 +9,7 @@ import numpy as np
 
 _now = time.monotonic          # testlerde degistirilebilir
 YENIDEN_ACMA_ARALIGI = 1.0     # sn: yeniden acma en fazla saniyede bir
+DXCAM_YENIDEN_ARALIGI = 30.0   # sn: dxcam dusunce bu aralikla tekrar denenir
 DXCAM_HATA_SINIRI = 3          # bu kadar hatadan sonra mss'e gec
 
 
@@ -53,29 +54,43 @@ class Capturer:
         self._arka = None
         self._hata = 0
         self._son_deneme = None
-        self._dxcam_olu = False
+        self._dxcam_sonra = None       # dxcam bu ana kadar denenmez
+        self._kapali = False
         self._ac()
 
     # -- arka uclar (testlerde degistirilir) --
     def _open_dxcam(self):
         import dxcam
-        return dxcam.create(output_color="RGB")
+        try:
+            # dxcam 0.3.0 varsayilani cv2 (opencv yok); numpy islemcisi gerekli
+            return dxcam.create(output_color="RGB", processor_backend="numpy")
+        except TypeError:
+            return dxcam.create(output_color="RGB")    # eski surum
 
     def _open_mss(self):
         import mss
         return _MssArka(mss.mss())
 
     # -- yonetim --
+    def _dxcam_hazir(self):
+        return self._dxcam_sonra is None or _now() >= self._dxcam_sonra
+
+    def _dxcam_dene(self):
+        """dxcam'i acmayi dener; basarisizsa 30 sn sonraya erteler."""
+        try:
+            self._arka = self._open_dxcam()
+            self.backend = "dxcam"
+            self._dxcam_sonra = None
+            return True
+        except Exception:
+            self._dxcam_sonra = _now() + DXCAM_YENIDEN_ARALIGI
+            return False
+
     def _ac(self):
-        """Siradaki arka ucu acar; acilamayani birakip digerine gecer."""
+        """Arka ucu acar: once dxcam (sirasi geldiyse), olmazsa mss."""
         self._son_deneme = _now()
-        if not self._dxcam_olu:
-            try:
-                self._arka = self._open_dxcam()
-                self.backend = "dxcam"
-                return
-            except Exception:
-                self._dxcam_olu = True
+        if self._dxcam_hazir() and self._dxcam_dene():
+            return
         try:
             self._arka = self._open_mss()
             self.backend = "mss"
@@ -95,14 +110,23 @@ class Capturer:
                 break
 
     def grab(self):
-        if self.backend == "yok" and self._dxcam_olu:
-            return None                         # ikisi de yok: bir daha deneme
+        if self._kapali:
+            return None
         if self._arka is None:
             if self._son_deneme is not None and _now() - self._son_deneme < YENIDEN_ACMA_ARALIGI:
                 return None
             self._ac()
             if self._arka is None:
                 return None
+        elif self.backend == "mss" and self._dxcam_sonra is not None and self._dxcam_hazir():
+            eski = self._arka                   # dxcam geri geldi mi diye bak
+            self._arka = None
+            if self._dxcam_dene():
+                yeni, self._arka = self._arka, eski
+                self._birak()                   # mss'i kapat
+                self._arka = yeni
+            else:
+                self._arka = eski
         try:
             kare = self._arka.grab()
         except Exception:
@@ -110,9 +134,9 @@ class Capturer:
             self._son_deneme = _now()
             self._hata += 1
             if self.backend == "dxcam" and self._hata >= DXCAM_HATA_SINIRI:
-                self._dxcam_olu = True
+                self._dxcam_sonra = _now() + DXCAM_YENIDEN_ARALIGI
                 self._hata = 0
-                self._ac()                      # hemen mss'e gec
+                self._ac()                      # gecici olarak mss'e dus
             return None
         if kare is None:
             return None
@@ -122,4 +146,4 @@ class Capturer:
     def close(self):
         self._birak()
         self.backend = "yok"
-        self._dxcam_olu = True                  # kapaliyken yeniden acilmasin
+        self._kapali = True

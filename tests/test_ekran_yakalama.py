@@ -112,3 +112,49 @@ def test_kapat(monkeypatch, saat):
     c = Capturer()
     c.close()
     assert b.kapandi and c.grab() is None
+
+
+def test_dxcam_30sn_sonra_geri_gelir(monkeypatch, saat):
+    durum = {"n": 0}
+
+    def ac(self):
+        durum["n"] += 1
+        if durum["n"] == 1:
+            raise RuntimeError("gecici")
+        return SahteArka([kare(), kare()])
+
+    monkeypatch.setattr(Capturer, "_open_dxcam", ac)
+    monkeypatch.setattr(Capturer, "_open_mss", lambda self: SahteArka([kare(), kare(), kare()]))
+    c = Capturer()
+    assert c.backend == "mss"
+    saat[0] += 10
+    assert c.grab() is not None and c.backend == "mss"
+    saat[0] += 21
+    assert c.grab() is not None and c.backend == "dxcam"
+
+
+def test_ikisi_de_dusup_dxcam_donerse(monkeypatch, saat):
+    durum = {"dxcam_var": False}
+
+    def ac(self):
+        if not durum["dxcam_var"]:
+            raise RuntimeError("yok")
+        return SahteArka([kare()])
+
+    monkeypatch.setattr(Capturer, "_open_dxcam", ac)
+    monkeypatch.setattr(Capturer, "_open_mss", kapali)
+    c = Capturer()
+    assert c.grab() is None and c.backend == "yok"
+    durum["dxcam_var"] = True
+    saat[0] += 31
+    assert c.grab().shape == (36, 64, 3)
+    assert c.backend == "dxcam"
+
+
+def test_dxcam_olusturma_numpy_islemci(monkeypatch):
+    import sys, types
+    cagrilar = []
+    sahte = types.SimpleNamespace(create=lambda **k: cagrilar.append(k) or object())
+    monkeypatch.setitem(sys.modules, "dxcam", sahte)
+    Capturer._open_dxcam(Capturer.__new__(Capturer))
+    assert cagrilar == [{"output_color": "RGB", "processor_backend": "numpy"}]
