@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.4.2"
+VERSION = "1.4.3"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1294,6 +1294,10 @@ def save_to_hardware(client, settings, results):
     program ya da OpenRGB calismadan once de (BIOS ekranindan itibaren) dogru renk yanar.
     Hafizayi yormamak icin yalnizca renk ya da ayar degistiyse yazar. Cihaz kisa bir an kaydedilebilir
     moda gecer, renk yazilir, sonra canli kontrol moduna (Direct) geri doner."""
+    if not settings.get("donanima_yaz"):
+        # Kapali: MSI anakartta OpenRGB uzerinden hafizaya yazma acilis rengini degistirmedi
+        # (bilgisayarda denendi). Ise yaramayan yazmalarla kart hafizasini yormamak icin varsayilan kapali.
+        return False
     import zlib
     from openrgb.utils import ModeColors
     saved = settings.setdefault("donanim_kayit", {})

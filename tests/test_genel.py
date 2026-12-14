@@ -85,6 +85,9 @@ def test_donanima_kayit_yalnizca_degisince(app):
         devices = [Dev("Anakart", True), Dev("Klavye", False)]
     s = {"cihazlar": {"Anakart": {"r": 1.0}, "Klavye": {"r": 1.0}}}
     res = [("Anakart", (10, 20, 30), None), ("Klavye", (10, 20, 30), None)]
+    assert app.save_to_hardware(Cl, s, res) is False  # varsayilan kapali: hafizaya hic yazilmaz
+    assert Cl.devices[0].log == []
+    s["donanima_yaz"] = True
     assert app.save_to_hardware(Cl, s, res) is True
     fan, kb = Cl.devices
     # kaydedilebilir moda gec, renk yaz, kaydet, canli moda (Direct) don ve rengi yeniden yaz
