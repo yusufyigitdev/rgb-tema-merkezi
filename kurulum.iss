@@ -26,7 +26,8 @@ UninstallDisplayIcon={app}\{#Exe}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-LicenseFile=LICENSE
+; Lisans onay sayfasi yok: GPL-3.0 programi kullanmak icin kabul gerektirmez (lisansin 9. maddesi).
+; Lisans metni program klasorune LICENSE.txt olarak kopyalanir.
 ArchitecturesInstallIn64BitMode=x64compatible
 ; Guncellemede calisan pencere ve arka plan yardimcisi kapatilir (penceresiz surec de dahil)
 CloseApplications=force
@@ -40,6 +41,7 @@ Name: "masaustu"; Description: "Masaüstüne kısayol oluştur"; GroupDescriptio
 Name: "surucu"; Description: "Anakart, RAM ve fan ışıkları için PawnIO sürücüsünü kur (Windows bir kez onay ister, internetten indirilir)"; GroupDescription: "Işıklar:"
 
 [Files]
+Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "dist\{#Ad}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
