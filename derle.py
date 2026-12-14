@@ -140,8 +140,8 @@ def add_openrgb():
                 "Lisans metni: https://www.gnu.org/licenses/old-licenses/gpl-2.0.html\n")
     araclar = os.path.join(ROOT, "dist", NAME, "araclar")
     os.makedirs(araclar, exist_ok=True)
-    shutil.copyfile(os.path.join(ROOT, "araclar", "yonetici_kur.cmd"),
-                    os.path.join(araclar, "yonetici_kur.cmd"))
+    for name in ("yonetici_kur.cmd", "yonetici_kaldir.cmd"):
+        shutil.copyfile(os.path.join(ROOT, "araclar", name), os.path.join(araclar, name))
     print("OpenRGB eklendi:", exe_dir)
 
 

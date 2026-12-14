@@ -49,7 +49,6 @@ Name: "{autodesktop}\{#Ad}"; Filename: "{app}\{#Exe}"; Tasks: masaustu
 [Run]
 ; arka plan yardimcisini (kisayollar, erteleme) hemen baslat; sessiz guncellemede de calisir
 Filename: "{app}\{#Exe}"; Parameters: "--arkaplan"; Flags: nowait runasoriginaluser
-Filename: "{app}\araclar\yonetici_kur.cmd"; Parameters: """{tmp}\PawnIO_setup.exe"""; Verb: runas; Flags: shellexec runhidden waituntilterminated skipifdoesntexist; StatusMsg: "Işık sürücüsü kuruluyor..."; Tasks: surucu
 Filename: "{app}\{#Exe}"; Description: "{#Ad}'ni şimdi aç"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
@@ -75,6 +74,34 @@ begin
   Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im "{#Exe}"', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Sleep(500);
   Result := '';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  { Yonetici adimi: PawnIO + OpenRGB hizmeti. Windows bir kez onay ister. }
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('surucu') then
+  begin
+    WizardForm.StatusLabel.Caption := 'Işık sürücüsü ve OpenRGB hizmeti kuruluyor...';
+    if not ShellExec('runas', ExpandConstant('{cmd}'),
+        '/c ""' + ExpandConstant('{app}\araclar\yonetici_kur.cmd') + '" "' + ExpandConstant('{tmp}\PawnIO_setup.exe') + '""',
+        '', SW_HIDE, ewWaitUntilTerminated, Code) then
+      Log('Yonetici adimi calistirilamadi (onay verilmedi?): ' + SysErrorMessage(Code))
+    else
+      Log('Yonetici adimi bitti, kod ' + IntToStr(Code));
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
+begin
+  { Programin kurdugu OpenRGB hizmeti varsa onu da kaldir (yonetici onayi ister) }
+  if CurUninstallStep = usUninstall then
+    if Exec(ExpandConstant('{sys}\sc.exe'), 'query RGBTemaOpenRGB', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+      ShellExec('runas', ExpandConstant('{cmd}'), '/c ""' + ExpandConstant('{app}\araclar\yonetici_kaldir.cmd') + '""',
+        '', SW_HIDE, ewWaitUntilTerminated, Code);
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;

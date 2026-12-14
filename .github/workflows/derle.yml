@@ -83,6 +83,25 @@ jobs:
           if (Test-Path (Join-Path $app "RGB Tema Merkezi.exe")) { throw "kaldirmadan sonra program dosyasi kaldi" }
           Write-Host "Kurulum, calisirken guncelleme ve kaldirma: TAMAM"
 
+      - name: Işık sürücüsü ve OpenRGB hizmeti testi
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist\*kurulum.exe | Select-Object -First 1).FullName
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/MERGETASKS="surucu,!masaustu"','/LOG=kur3.txt' -PassThru; $p.WaitForExit()
+          $app = Join-Path $env:LOCALAPPDATA "Programs\RGB Tema Merkezi"
+          Write-Host "--- yonetici_kur.log ---"; Get-Content (Join-Path $app "araclar\yonetici_kur.log") -ErrorAction SilentlyContinue
+          Select-String -Path kur3.txt -Pattern "Yonetici adimi" | ForEach-Object { $_.Line }
+          if ($p.ExitCode -ne 0) { throw "surucu secenegiyle kurulum basarisiz: $($p.ExitCode)" }
+          $svc = Get-Service RGBTemaOpenRGB -ErrorAction SilentlyContinue
+          if (-not $svc) { throw "OpenRGB hizmeti olusturulmadi" }
+          for ($i = 0; $i -lt 30 -and -not (Test-NetConnection 127.0.0.1 -Port 6742 -InformationLevel Quiet -WarningAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          if ((Get-Service RGBTemaOpenRGB).Status -ne 'Running') { throw "OpenRGB hizmeti calismiyor" }
+          if (-not (Test-NetConnection 127.0.0.1 -Port 6742 -InformationLevel Quiet -WarningAction SilentlyContinue)) { throw "OpenRGB hizmeti 6742 portunu acmadi" }
+          $p = Start-Process (Join-Path $app "unins000.exe") -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -PassThru; $p.WaitForExit()
+          for ($i = 0; $i -lt 30 -and (Get-Service RGBTemaOpenRGB -ErrorAction SilentlyContinue); $i++) { Start-Sleep 1 }
+          if (Get-Service RGBTemaOpenRGB -ErrorAction SilentlyContinue) { throw "kaldirmadan sonra OpenRGB hizmeti kaldi" }
+          Write-Host "Surucu + OpenRGB hizmeti kurulumu ve kaldirma: TAMAM"
+
       - name: Çıktıları sakla
         uses: actions/upload-artifact@v4
         with:

@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.3.3"
+VERSION = "1.3.4"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1182,7 +1182,8 @@ def save_settings(data):
 # OpenRGB baglantisi
 # ----------------------------------------------------------------------------
 BUNDLED_OPENRGB = os.path.join(APP_DIR, "OpenRGB", "OpenRGB.exe")
-OPENRGB_TASK = "RGBTema_OpenRGB"  # kurulumda (istenirse) yonetici yetkisiyle olusturulan gorev
+OPENRGB_TASK = "RGBTema_OpenRGB"  # eski surumlerin gorevi (kaldirirken temizlenir)
+OPENRGB_SERVICE = "RGBTemaOpenRGB"  # kurulumda (istenirse) olusturulan, yonetici yetkili OpenRGB hizmeti
 _openrgb_started = {"v": False}
 
 
@@ -1224,9 +1225,8 @@ def ensure_openrgb(wait_s=20):
     _openrgb_started["v"] = True
     flags = 0x08000000
     started = False
-    if not PACKAGED:  # yonetici gorevi varsa onu kullan (anakart/RAM gibi SMBus cihazlari icin)
-        r = subprocess.run(["schtasks", "/run", "/tn", OPENRGB_TASK], capture_output=True,
-                           creationflags=flags)
+    if not PACKAGED:  # kurulumda olusturulan OpenRGB hizmeti durmussa onu baslat (yonetici yetkili)
+        r = subprocess.run(["sc", "start", OPENRGB_SERVICE], capture_output=True, creationflags=flags)
         started = r.returncode == 0
     if not started:
         try:
