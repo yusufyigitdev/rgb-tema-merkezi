@@ -1,8 +1,7 @@
 """Ortak isik hesaplari: nefes, renk dongusu, ekran analizi, yumusatma.
-Sadece numpy ve standart kutuphane; Qt ya da OpenRGB icermez."""
+Sadece numpy ve standart kutuphane; Qt ya da OpenRGB icermez. numpy yalniz ekran analizinde
+yuklenir: paketlenemese bile arayuz ve diger efektler calisir."""
 import math
-
-import numpy as np
 
 ROLES = ("genel", "alt", "sag_alt")
 
@@ -49,6 +48,7 @@ def device_role(name, dev_type, layout):
 
 
 def _region_color(reg, vivid, floor):
+    import numpy as np
     px = reg.reshape(-1, 3).astype(np.float32)
     mx, mn = px.max(axis=1), px.min(axis=1)
     w = (mx - mn) / 255.0 + 0.02  # doygun pikseller daha agir

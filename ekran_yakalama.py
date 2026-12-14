@@ -34,6 +34,26 @@ def kucult(kare, w, h):
     return ort.astype(np.uint8)
 
 
+class _DxcamArka:
+    """dxcam kamerasi: kopyasiz yakalar (kucult zaten yeni, kucuk bir dizi uretir)."""
+
+    def __init__(self, cam):
+        self.cam = cam
+        try:
+            import inspect
+            self.kopyasiz = "copy" in inspect.signature(cam.grab).parameters
+        except Exception:
+            self.kopyasiz = False
+
+    def grab(self):
+        if self.kopyasiz:
+            return self.cam.grab(copy=False)   # dxcam 0.3.0: sonraki yakalamada yeniden kullanilir
+        return self.cam.grab()
+
+    def release(self):
+        self.cam.release()
+
+
 class _MssArka:
     def __init__(self, sct):
         self.sct = sct
@@ -63,13 +83,15 @@ class Capturer:
         import dxcam
         try:
             # dxcam 0.3.0 varsayilani cv2 (opencv yok); numpy islemcisi gerekli
-            return dxcam.create(output_color="RGB", processor_backend="numpy")
+            cam = dxcam.create(output_color="RGB", processor_backend="numpy")
         except TypeError:
-            return dxcam.create(output_color="RGB")    # eski surum
+            cam = dxcam.create(output_color="RGB")    # eski surum
+        return _DxcamArka(cam)
 
     def _open_mss(self):
         import mss
-        return _MssArka(mss.mss())
+        sinif = getattr(mss, "MSS", None) or mss.mss   # mss 10.2: mss.mss() eskidi
+        return _MssArka(sinif())
 
     # -- yonetim --
     def _dxcam_hazir(self):

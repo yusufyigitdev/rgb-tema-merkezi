@@ -53,3 +53,14 @@ def test_sag_alt_ceyrek():
 
 def test_gecersiz_yerlesim_otomatige_doner():
     assert device_role("Razer Blackwidow V4 X", "KEYBOARD", {"Razer Blackwidow V4 X": "bozuk"}) == "alt"
+
+
+def test_numpy_olmadan_saf_yardimcilar_yuklenir():
+    # numpy paketlenemezse arayuz yine acilmali: isik_motoru numpy'yi yalniz ekran analizinde yukler
+    import os, subprocess, sys
+    kok = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    kod = ("import sys; sys.modules['numpy'] = None; import isik_motoru as m; "
+           "assert 0.18 <= m.breathe_level(1.0, 0.5) <= 1.0; m.cycle_colors(1.0, 0.5, ['#000000', '#ffffff']); "
+           "assert m.device_role('Razer BlackWidow', None, {}) == 'alt'; print('ok')")
+    r = subprocess.run([sys.executable, "-c", kod], cwd=kok, capture_output=True, text=True)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stderr

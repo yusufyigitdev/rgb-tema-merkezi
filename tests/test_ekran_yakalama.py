@@ -158,3 +158,47 @@ def test_dxcam_olusturma_numpy_islemci(monkeypatch):
     monkeypatch.setitem(sys.modules, "dxcam", sahte)
     Capturer._open_dxcam(Capturer.__new__(Capturer))
     assert cagrilar == [{"output_color": "RGB", "processor_backend": "numpy"}]
+
+
+class SahteKamera:
+    def __init__(self):
+        self.cagri = []
+
+    def grab(self, region=None, copy=True, new_frame_only=True):
+        self.cagri.append(copy)
+        return kare(36, 64)
+
+    def release(self):
+        pass
+
+
+class EskiKamera:
+    def grab(self, region=None):
+        return kare(36, 64)
+
+
+def test_dxcam_kopyasiz_yakalar():
+    # dxcam 0.3.0 grab(copy=False) destekler; kucult zaten yeni dizi urettigi icin kopya gereksiz
+    k = SahteKamera()
+    arka = ekran_yakalama._DxcamArka(k)
+    assert arka.grab().shape == (36, 64, 3) and k.cagri == [False]
+    assert ekran_yakalama._DxcamArka(EskiKamera()).grab().shape == (36, 64, 3)  # eski surum
+
+
+def test_mss_yeni_sinif_adi(monkeypatch):
+    import sys, types
+    cagri = []
+
+    class Sct:
+        monitors = [None, {}]
+
+        def close(self):
+            pass
+    yeni = types.SimpleNamespace(MSS=lambda: cagri.append("MSS") or Sct(),
+                                 mss=lambda: cagri.append("mss") or Sct())
+    monkeypatch.setitem(sys.modules, "mss", yeni)
+    Capturer._open_mss(Capturer.__new__(Capturer))
+    eski = types.SimpleNamespace(mss=lambda: cagri.append("mss") or Sct())
+    monkeypatch.setitem(sys.modules, "mss", eski)
+    Capturer._open_mss(Capturer.__new__(Capturer))
+    assert cagri == ["MSS", "mss"]

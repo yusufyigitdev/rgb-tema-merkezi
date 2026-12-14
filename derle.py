@@ -50,6 +50,9 @@ def build():
         "--hidden-import", "isik_motoru",
         "--hidden-import", "ekran_yakalama",
         "--collect-submodules", "dxcam",
+        # dxcam'in numpy islemcisi derlenmis Cython cekirdegi: dinamik yuklendigi icin acikca eklenir
+        # (yoksa dxcam sessizce cv2'ye duser, cv2 de yok: ekran senkronu mss'e kalir)
+        "--hidden-import", "dxcam.processor._numpy_kernels",
         "--collect-submodules", "comtypes",
         "--hidden-import", "win32com.client",  # ASUS Aura SDK (COM) icin
         "--hidden-import", "pythoncom",

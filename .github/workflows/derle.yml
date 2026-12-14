@@ -8,6 +8,8 @@ on:
     paths:
       - "rgb_tema_merkezi.pyw"
       - "arayuz.py"
+      - "isik_motoru.py"
+      - "ekran_yakalama.py"
       - "derle.py"
       - "kurulum.iss"
       - "openrgb/**"
@@ -41,7 +43,7 @@ jobs:
 
       - name: Araçları kur
         run: |
-          python -m pip install --upgrade pip pyinstaller pytest pyflakes PySide6-Fluent-Widgets pywin32 numpy dxcam==0.3.0 mss comtypes
+          python -m pip install --upgrade pip pyinstaller pytest pyflakes PySide6-Fluent-Widgets pywin32 numpy==2.5.5 dxcam==0.3.0 mss==10.2.0 comtypes==1.5.0
           choco install innosetup -y --no-progress
 
       # Kalite kapısı: kod denetimi ya da testlerden biri bile başarısızsa derleme ve yayın yapılmaz
@@ -63,6 +65,14 @@ jobs:
 
       - name: Derle
         run: python derle.py
+
+      # dxcam'in numpy cekirdegi pakette yoksa ekran senkronu sessizce yavas yedege duser
+      - name: dxcam numpy çekirdeği pakette mi
+        shell: pwsh
+        run: |
+          $k = Get-ChildItem -Recurse dist -Filter "_numpy_kernels*.pyd" -ErrorAction SilentlyContinue
+          if (-not $k) { throw "dxcam.processor._numpy_kernels pakette yok" }
+          $k | ForEach-Object { Write-Host $_.FullName }
 
       # Kalite kapısı: kurulum, program arka planda çalışırken güncelleme ve kaldırma sorunsuz olmalı
       - name: Kurulum / güncelleme / kaldırma testi

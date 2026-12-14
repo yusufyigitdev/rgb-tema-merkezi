@@ -23,3 +23,17 @@ def test_ekran_karesi_hizli(app):
     ort_ms = (time.perf_counter() - t0) / n * 1000
     print(f"ortalama kare suresi: {ort_ms:.3f} ms")
     assert ort_ms < 4
+
+
+def test_kucult_1080p_hizli():
+    from ekran_yakalama import kucult
+    rng = np.random.default_rng(99)
+    kare = rng.integers(0, 256, (1080, 1920, 3), dtype=np.uint8)
+    kucult(kare, 64, 36)  # isinma
+    n = 50
+    t0 = time.perf_counter()
+    for _ in range(n):
+        k = kucult(kare, 64, 36)
+    ort_ms = (time.perf_counter() - t0) / n * 1000
+    print(f"kucult 1080p ortalama: {ort_ms:.3f} ms")
+    assert k.shape == (36, 64, 3) and ort_ms < 8

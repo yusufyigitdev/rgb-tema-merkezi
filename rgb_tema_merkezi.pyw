@@ -2137,14 +2137,16 @@ def bridges_hold_loop():
                     b.close()
                 return
             gui = gui_running()
-            canli = st.get("efekt", "sabit") in LIVE_MODES  # canli modda yalniz OpenRGB yazar
+            # canli modda kopruleri canli dongu yonetir (OpenRGB'de cihazi olan durur, olmayan tema
+            # rengini tutar); burada durdurursak her 3 sn'de ona karsi calisiriz
+            canli = st.get("efekt", "sabit") in LIVE_MODES
             for cls in VENDORS:
                 b = BRIDGES.get(cls.key)
                 if b is None:
                     continue
-                if gui or canli or not vendor_on(cls, st):
+                if gui or not vendor_on(cls, st):
                     b.pause(True)
-                else:
+                elif not canli:
                     b.set_color(vendor_out(st, cls))
         except Exception as e:
             log_error("uretici renk tutma: " + repr(e))
@@ -2153,6 +2155,38 @@ def bridges_hold_loop():
 
 LIVE_MODES = ("nefes", "dongu", "ekran")
 LIVE_RECONNECT_WAIT = 3.0
+LIVE_IDLE_WAIT = 3.0  # sn: bosta (Sabit ya da pencere acik) ayarlar bu aralikla okunur
+
+
+class LiveWriteGate:
+    """Canli modlarda ayni kareyi tekrar yazma: her cihazin cikisi son yazilanla ayniysa atla.
+    Baska bir program rengi degistirmis olabilir diye 30 sn'de bir yine de yazar.
+    Pencerenin isik motoru ve arka plan canli dongusu ortak kullanir."""
+    REFRESH = 30.0
+
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
+        self.reset()
+
+    def reset(self):
+        self.client, self.key, self.at = None, None, -1e9
+
+    def due(self, client, settings, out_fn, scale):
+        """Bu kare yazilmali mi? Evetse kareyi 'yazildi' sayar (yazim basarisizsa reset cagrilir)."""
+        target = hex_to_rgb(settings["hedef"])
+        cals = settings.get("cihazlar") or {}
+        outs, used = [], []
+        for dev in client.devices:
+            cal = cals.get(dev.name) or default_cal_for(dev.name)
+            out = out_fn(dev.name, cal) if out_fn else calibrate(target, cal)
+            outs.append(tuple(int(round(max(0, min(255, v * scale)))) for v in out))
+            used.append(cal)  # LED/bolge ayari degisince de yazilsin
+        key = (settings.get("hedef"), tuple(outs), json.dumps(used, sort_keys=True, default=str))
+        now = self.clock()
+        if client is self.client and key == self.key and now - self.at < self.REFRESH:
+            return False
+        self.client, self.key, self.at = client, key, now
+        return True
 
 
 def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monotonic):
@@ -2163,6 +2197,8 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
                              device_role)
     connect_fn = connect_fn or connect
     client, cap, smooth = None, None, {}
+    gate = LiveWriteGate(clock)
+    prepared = set()  # Direct modu cihaz basina bir kez: her yeniden baglantida anakart kirpiyordu
     settings, read_at = None, 0.0
     t0 = clock()
     last_log = 0.0
@@ -2205,7 +2241,8 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
                 kapat_capturer()
                 cap_dead = False
                 kapat_istemci()  # bosta OpenRGB'ye bagli kalma
-                stop.wait(1.0)
+                gate.reset()
+                stop.wait(LIVE_IDLE_WAIT)
                 settings = None
                 continue
             if mode != "ekran":
@@ -2214,7 +2251,9 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
             if client is None:
                 client = connect_fn(retries=1)
                 for d in client.devices:
-                    prepare_device(d)
+                    if d.name not in prepared:
+                        prepare_device(d)
+                        prepared.add(d.name)
             snap = settings
             scale = master_scale(snap)
             hiz = float(snap.get("efekt_hiz", 0.5))
@@ -2231,15 +2270,18 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
             else:
                 if cap is None and not cap_dead:
                     try:
-                        import ekran_yakalama
-                        cap = (capturer_cls or ekran_yakalama.Capturer)(64, 36)
+                        if capturer_cls is None:
+                            import ekran_yakalama
+                            capturer_cls = ekran_yakalama.Capturer
+                        cap = capturer_cls(64, 36)
+                        log_error("ekran yakalama basladi (arka plan): " + str(getattr(cap, "backend", "?")))
                     except Exception as e:
                         hata("ekran yakalama (arka plan): " + repr(e))
                         cap_dead = True
                     smooth = {}
                 bolge = {r: None for r in ROLES}
-                try:
-                    kare = cap.grab() if cap is not None else None
+                try:  # isiklar kapaliyken ekran yakalanmaz
+                    kare = cap.grab() if cap is not None and scale > 0.001 else None
                     if kare is not None:
                         bolge = analyze_screen(kare, float(snap.get("ekran_canlilik", 0.6)))
                 except Exception as e:
@@ -2258,13 +2300,15 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
                 def ekran_fn(name, cal):
                     return calibrate(renk[device_role(name, tipler.get(name), yerlesim)], cal)
                 out_fn = ekran_fn
-            results = apply_all(client, snap, out_fn=out_fn, scale=scale, log=False, live=True)
-            bad = [r for r in results if r[2]]
-            if bad:
-                raise bad[0][2]
+            if gate.due(client, snap, out_fn, scale):  # ayni kare tekrar yazilmaz
+                results = apply_all(client, snap, out_fn=out_fn, scale=scale, log=False, live=True)
+                bad = [r for r in results if r[2]]
+                if bad:
+                    raise bad[0][2]
             stop.wait(1.0 / fps)
         except Exception as e:
             hata("canli isiklar (arka plan): " + repr(e))
+            gate.reset()
             kapat_istemci()
             stop.wait(LIVE_RECONNECT_WAIT)
     kapat_capturer()
@@ -2283,6 +2327,25 @@ def send_device_color(dev, out, cal):
         apply_to_device(dev, out)
 
 
+def static_results(client, settings):
+    """Sabit tema renginin cihaz basina cikisi; hicbir sey gondermeden (apply_all sonucu bicimi)."""
+    target = hex_to_rgb(settings["hedef"])
+    scale = master_scale(settings)
+    out = []
+    for dev in client.devices:
+        cal = settings["cihazlar"].get(dev.name) or default_cal_for(dev.name)
+        rgb = calibrate(target, cal)
+        out.append((dev.name, tuple(int(round(max(0, min(255, v * scale)))) for v in rgb), None))
+    return out
+
+
+def bridge_keep(bridge, rgb):
+    """Kopruye rengi yalniz degistiyse ya da kopru durmussa gonder (canli modda her karede uyandirmaz)."""
+    rgb = tuple(int(v) for v in rgb)
+    if getattr(bridge, "paused", False) is not False or getattr(bridge, "want", None) != rgb:
+        bridge.set_color(rgb)
+
+
 def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True, live=False):
     import traceback
     target = hex_to_rgb(settings["hedef"])
@@ -2292,12 +2355,18 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
     active = active_vendors(settings)
     vendor_sent = set()
     if live:
-        # Canli modda (nefes, dongu, ekran) yalniz OpenRGB yazar; uretici kopruleri duraklatilir
-        # (bir sonraki set_color onlari kendiliginden surdurur)
+        # Canli modda (nefes, dongu, ekran) OpenRGB'nin gordugu cihazlara yalniz OpenRGB yazar; o
+        # ureticilerin kopruleri duraklatilir (bir sonraki set_color onlari kendiliginden surdurur).
+        # OpenRGB'nin hic gormedigi cihazlar yalniz kopruden ulasilir: onlar sabit tema renginde kalir.
+        names = [d.name for d in client.devices]
         for cls in active:
             bridge = BRIDGES.get(cls.key)
             if bridge is not None:
-                bridge.pause(True)
+                if any(cls.owns(n) for n in names):
+                    if getattr(bridge, "paused", None) is not True:
+                        bridge.pause(True)
+                else:
+                    bridge_keep(bridge, vendor_out(settings, cls))
             vendor_sent.add(cls.key)
     for dev in client.devices:
         cal = settings["cihazlar"].get(dev.name) or default_cal_for(dev.name)
@@ -5026,7 +5095,12 @@ def run_headless(wake=False):
                 if d.name not in prepared:
                     prepare_device(d)
                     prepared.add(d.name)
-            results = apply_all(client, settings)
+            if settings.get("efekt", "sabit") in LIVE_MODES:
+                # canli modu arka plan canli dongusu yazar; sabit rengi burada yazmak her tekrarda
+                # isiklari bir an tema rengine cevirip kirptiriyordu. Donanim kaydi icin sabit rengi hesapla.
+                results = static_results(client, settings)
+            else:
+                results = apply_all(client, settings)
             seen = {d.name for d in client.devices}
             if known <= seen and elapsed >= 20:
                 try:  # renk oturdu: bir sonraki acilis icin cihaz hafizasina da yaz

@@ -24,7 +24,6 @@ from qfluentwidgets import (Action, BodyLabel, CaptionLabel, CardWidget, ColorDi
                             StrongBodyLabel, SubtitleLabel, SwitchButton, SystemThemeListener, Theme,
                             TitleLabel, TransparentPushButton, isDarkTheme, setTheme, setThemeColor)
 
-import ekran_yakalama
 from isik_motoru import ROLES, Smoother, analyze_screen, breathe_level, cycle_colors, device_role
 
 # Yeni arayuzun Ingilizce metinleri (ana programdaki EN sozlugune eklenir)
@@ -261,7 +260,10 @@ class LightEngine:
         self.m = m
         self.settings = settings
         self.lock = threading.RLock()
-        self.state = {"mode": settings.get("efekt", "sabit"), "hiz": float(settings.get("efekt_hiz", 0.5)),
+        mode = settings.get("efekt", "sabit")
+        if mode not in ("sabit",) + tuple(m.LIVE_MODES):
+            mode = "sabit"  # bilinmeyen efekt: sabit say
+        self.state = {"mode": mode, "hiz": float(settings.get("efekt_hiz", 0.5)),
                       "dirty": True, "prev": settings["hedef"], "stop": False, "preview": settings["hedef"],
                       "preview_roller": {r: settings["hedef"] for r in ROLES}, "ekran_backend": "",
                       "connected": False, "uyardi": False}
@@ -320,6 +322,7 @@ class LightEngine:
         cap = None  # ekran yakalayici: yalniz ekran modunda, bu is parcaciginda yasar
         smooth = {}
         cap_dead = False
+        gate = m.LiveWriteGate()  # canli modlarda ayni kare tekrar yazilmaz
         while True:
             with self.lock:
                 stop = self.state["stop"]
@@ -327,6 +330,9 @@ class LightEngine:
                 dirty = self.state["dirty"]
                 self.state["dirty"] = False
                 prev = self.state["prev"]
+                arkaplan = self.settings.get("arkaplan", True)
+            if mode not in m.LIVE_MODES:
+                mode = "sabit"  # bilinmeyen efekt: sabit say
             if dirty or snap is None:
                 try:
                     snap = self._snapshot()
@@ -339,6 +345,8 @@ class LightEngine:
                 with self.lock:
                     self.state["prev"] = snap["hedef"]
                 sent_static = False
+            if stop and mode in m.LIVE_MODES and arkaplan:
+                break  # arka plan yardimcisi canli modu devralir: araya sabit renk yazip kirptirma
             if stop:
                 mode, fade = "sabit", None
             if mode != "ekran" and cap is not None:  # moddan cikildi: yakalama hemen kapanir
@@ -421,7 +429,9 @@ class LightEngine:
             elif mode == "ekran":
                 if cap is None and not cap_dead:
                     try:
+                        import ekran_yakalama  # numpy/dxcam yalniz Ekran modunda yuklenir
                         cap = ekran_yakalama.Capturer(64, 36)  # kendi icinde yeniden dener/yedege duser
+                        m.log_error("ekran yakalama basladi: " + str(getattr(cap, "backend", "?")))
                     except Exception as e:
                         m.log_error("ekran yakalama: " + repr(e))
                         cap_dead = True  # bu modda bir daha denenmez
@@ -429,8 +439,8 @@ class LightEngine:
                 with self.lock:  # Capturer kendini toparlar: her karede guncel
                     self.state["ekran_backend"] = getattr(cap, "backend", "yok")
                 bolge = {r: None for r in ROLES}
-                try:
-                    kare = cap.grab() if cap is not None else None
+                try:  # isiklar kapaliyken ekran yakalanmaz
+                    kare = cap.grab() if cap is not None and scale > 0.001 else None
                     if kare is not None:
                         with self.lock:
                             vivid = float(self.settings.get("ekran_canlilik", 0.6))
@@ -460,17 +470,23 @@ class LightEngine:
                 preview = mix(a, b, s)
             if scale <= 0.001:
                 preview = dark_bg
-            if mode != "ekran":
+            if mode != "ekran" or scale <= 0.001:
                 roller = {r: preview for r in ROLES}
             with self.lock:
                 self.state["preview"] = preview
                 self.state["preview_roller"] = roller
+            if mode == "sabit":
+                gate.reset()  # sabit yazim kopruleri surdurur: canliya donunce ilk kare mutlaka yazilsin
+            elif not gate.due(client, snap, out_fn, scale):
+                time.sleep(1.0 / 30 if mode == "ekran" else 1.0 / 24)  # ayni kare: yazma
+                continue
             try:
                 results = m.apply_all(client, snap, out_fn=out_fn, scale=scale, log=False, live=(mode != "sabit"))
                 bad = [r for r in results if r[2]]
                 if bad:
                     raise bad[0][2]
             except Exception as e:
+                gate.reset()
                 m.log_error("isik motoru: " + repr(e))
                 try:
                     client.disconnect()
@@ -1137,8 +1153,10 @@ class MainWindow(FluentWindow):
         for key, text in (("sabit", "Sabit"), ("nefes", "Nefes"), ("dongu", "Renk döngüsü"),
                           ("ekran", "Ekran senkronu")):
             seg.addItem(key, T(text), onClick=lambda k=key: self.set_mode(k))
-        seg.setCurrentItem(s.get("efekt", "sabit"))
-        self.efekt_karti = card_with(FIF.SYNC, T("Efekt türü"), T(self.EFEKT_ACIKLAMA[s.get("efekt", "sabit")]), [seg])
+        efekt = s.get("efekt", "sabit")
+        efekt = efekt if efekt in self.EFEKT_ACIKLAMA else "sabit"  # bilinmeyen efekt: sabit say
+        seg.setCurrentItem(efekt)
+        self.efekt_karti = card_with(FIF.SYNC, T("Efekt türü"), T(self.EFEKT_ACIKLAMA[efekt]), [seg])
         g.addSettingCard(self.efekt_karti)
         hiz = Slider(Qt.Horizontal)
         hiz.setRange(0, 100)

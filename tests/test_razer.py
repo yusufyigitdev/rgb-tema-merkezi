@@ -332,3 +332,48 @@ def test_synapse_kapaliyken_kanal_acik_olsa_da_openrgb_kullanilir(app, chroma, m
     assert app.RazerBridge.available()
 
 
+
+
+class WantBridge:
+    """Gercek kopru gibi son istenen rengi (want) ve durdurulma durumunu (paused) tutar."""
+    broken = False
+
+    def __init__(self):
+        self.sent, self.pauses = [], []
+        self.want, self.paused = None, False
+
+    def set_color(self, rgb):
+        self.sent.append(rgb)
+        self.want, self.paused = tuple(rgb), False
+
+    def pause(self, flag=True):
+        self.pauses.append(flag)
+        self.paused = bool(flag)
+
+
+def test_canli_modda_openrgbde_cihazi_olmayan_uretici_tema_rengini_tutar(app, monkeypatch):
+    # OpenRGB'nin goremedigi Logitech fare: kopru durursa tema rengini kaybeder
+    monkeypatch.setattr(app.RazerBridge, "available", classmethod(lambda c: True))
+    monkeypatch.setattr(app.LogitechBridge, "available", classmethod(lambda c: True))
+    for cls in (app.AsusBridge, app.SteelSeriesBridge):
+        monkeypatch.setattr(cls, "available", classmethod(lambda c: False))
+    app.reset_vendor_cache()
+
+    class Cl:
+        devices = [Dev("Razer BlackWidow V4 X"), Dev("MSI B550M")]
+    rz, lg = FakeBridge(), WantBridge()
+    monkeypatch.setitem(app.BRIDGES, "razer", rz)
+    monkeypatch.setitem(app.BRIDGES, "logitech", lg)
+    s = {"hedef": "#A8E6FF", "cihazlar": {}}
+    renk = lambda name, cal: (255, 0, 0)  # canli renk (ekran)
+    for _ in range(5):
+        app.apply_all(Cl, s, out_fn=renk, live=True)
+    assert rz.sent == [] and rz.paused and all(rz.paused)
+    assert lg.pauses == [] and lg.sent == [app.vendor_out(s, app.LogitechBridge)]  # bir kez, sabit renk
+    assert lg.sent[0] != (255, 0, 0)
+    lg.pause(True)  # pencere acilip kapandi: kopru durduruldu
+    app.apply_all(Cl, s, out_fn=renk, live=True)
+    assert len(lg.sent) == 2
+    s["hedef"] = "#FF8800"  # tema degisti
+    app.apply_all(Cl, s, out_fn=renk, live=True)
+    assert len(lg.sent) == 3 and lg.sent[-1] == app.vendor_out(s, app.LogitechBridge)

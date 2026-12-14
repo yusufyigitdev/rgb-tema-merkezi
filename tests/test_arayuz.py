@@ -34,7 +34,7 @@ class C:
 
 
 @pytest.fixture
-def win(app):
+def win(app, request):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import arayuz
     from PySide6.QtWidgets import QApplication
@@ -58,6 +58,7 @@ def win(app):
         app.EN.setdefault(k, v)
     qapp = QApplication.instance() or QApplication([])
     s = app.load_settings()
+    s.update(getattr(request, "param", {}))  # parametreli testler ayar verebilir
     app.GUI_SETTINGS["obj"] = s
     w = arayuz.MainWindow(app, s, None)
     w.show()
@@ -180,8 +181,12 @@ def _ekran_hazirla(w, monkeypatch):
 
 
 def test_live_bayragi_modlara_gore(win, monkeypatch):
+    import numpy as np
     w, calls, qapp = win
     _ekran_hazirla(w, monkeypatch)
+    rng = np.random.default_rng(5)
+    monkeypatch.setattr(SahteYakalayici, "grab",
+                        lambda self: rng.integers(0, 256, (36, 64, 3), dtype=np.uint8))
     for mod, beklenen in (("ekran", True), ("nefes", True), ("sabit", False)):
         w.set_mode(mod)
         pump(qapp, 500)
@@ -219,7 +224,6 @@ def test_siyah_kare_son_rengi_korur(win, monkeypatch):
     w.set_mode("ekran")
     pump(qapp, 500)
     SahteYakalayici.son.kare[:] = 0  # siyah / DRM kare
-    w.outs.clear()
     pump(qapp, 400)
     r, g, b = w.outs[-1]["Razer Blackwidow V4 X"]
     assert r > 200 and g < 60 and b < 60
@@ -293,3 +297,67 @@ def test_canli_sayfa_efekt_aciklamasi_moda_uyar(win):
     a = w.efekt_karti.contentLabel.text()
     w.set_mode("nefes")
     assert w.efekt_karti.contentLabel.text() != a
+
+
+class SayanYakalayici(SahteYakalayici):
+    grabs = 0
+
+    def grab(self):
+        SayanYakalayici.grabs += 1
+        return self.kare
+
+
+def test_canli_yazim_seyreltme_ve_kapanis(win, monkeypatch):
+    # (pencere kurulumu yavas: birkac davranis tek pencerede sinanir)
+    import ekran_yakalama
+    w, calls, qapp = win
+    monkeypatch.setattr(ekran_yakalama, "Capturer", SayanYakalayici)
+    monkeypatch.setattr(w.m, "calibrate", lambda rgb, cal: tuple(rgb))
+    # 1) ekran sabitken ayni renk her karede tekrar yazilmaz
+    w.set_mode("ekran")
+    pump(qapp, 1000)
+    assert w.outs
+    w.outs.clear()
+    pump(qapp, 500)
+    assert w.outs == []
+    # 2) isiklar kapaliyken ekran yakalanmaz, onizleme rolleri karanlik
+    w.set_lights_off(True)
+    pump(qapp, 300)
+    SayanYakalayici.grabs = 0
+    pump(qapp, 300)
+    assert SayanYakalayici.grabs == 0
+    assert set(w.engine.get("preview_roller").values()) == {"#202020"}
+    # 3) canli modda kapanis: arka plan yardimcisi devralacak, araya sabit renk yazilmaz
+    w.set_lights_off(False)
+    w.settings["arkaplan"] = True
+    w.set_mode("nefes")
+    pump(qapp, 400)
+    w.outs.clear()
+    w.engine.stop()
+    assert all(o["live"] for o in w.outs)
+
+
+@pytest.mark.parametrize("win", [{"efekt": "bozuk"}], indirect=True)
+def test_bilinmeyen_efekt_sabit_ve_arka_plansiz_kapanis(win):
+    w, calls, qapp = win
+    pump(qapp, 600)
+    assert w.engine.get("mode") == "sabit"  # bilinmeyen efekt sabit sayilir
+    assert w.outs and all(o["live"] is False for o in w.outs)
+    # arka plan kapaliysa canli moddan cikista tema rengi yazilir
+    w.settings["arkaplan"] = False
+    w.set_mode("nefes")
+    pump(qapp, 400)
+    w.outs.clear()
+    w.engine.stop()
+    assert w.outs and w.outs[-1]["live"] is False
+
+
+def test_numpy_olmadan_arayuz_yuklenir():
+    # numpy paketlenemese de Fluent arayuz acilmali; ekran yakalama yalniz Ekran modunda yuklenir
+    import subprocess
+    kok = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    kod = ("import sys; sys.modules['numpy'] = None; import arayuz; "
+           "assert 'ekran_yakalama' not in sys.modules; print('ok')")
+    env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
+    r = subprocess.run([sys.executable, "-c", kod], cwd=kok, capture_output=True, text=True, env=env)
+    assert r.returncode == 0 and "ok" in r.stdout, r.stderr

@@ -28,7 +28,7 @@ class Cap:
     closed = 0
 
     def __init__(self, w=64, h=36):
-        type(self).created += 1
+        Cap.created += 1
         self.backend = "sahte"
 
     def grab(self):
@@ -37,7 +37,21 @@ class Cap:
         return img
 
     def close(self):
-        type(self).closed += 1
+        Cap.closed += 1
+
+
+class DegisenCap(Cap):
+    """Ilk kareler degisir, sonra ekran sabit kalir."""
+
+    def __init__(self, w=64, h=36):
+        super().__init__(w, h)
+        self.i = 0
+
+    def grab(self):
+        self.i += 1
+        img = np.zeros((36, 64, 3), np.uint8)
+        img[..., 2] = 100 + 10 * min(self.i, 12)
+        return img
 
 
 def calistir(app, monkeypatch, efekt, gui, sure=0.5, devs=None, connect_fn=None, kosul=None, sonra=None):
@@ -103,7 +117,7 @@ def test_pencere_acilinca_yazma_durur(app, monkeypatch):
     stop = threading.Event()
     t = threading.Thread(target=app.live_loop, args=(stop,),
                          kwargs={"fps": 30, "connect_fn": lambda retries=1, wait=2.0: client,
-                                 "capturer_cls": Cap}, daemon=True)
+                                 "capturer_cls": DegisenCap}, daemon=True)
     t.start()
     bitis = time.time() + 5
     while time.time() < bitis and len(devs[0].got) < 3:
@@ -158,7 +172,7 @@ def test_baglanti_hatasinda_cokmez(app, monkeypatch):
     assert len(sayac) >= 2
 
 
-def test_canli_modda_tutma_dongusu_kopruyu_durdurur(app, monkeypatch):
+def test_canli_modda_tutma_dongusu_kopruye_karismaz(app, monkeypatch):
     class B:
         def __init__(self):
             self.sent, self.paused = [], []
@@ -187,7 +201,9 @@ def test_canli_modda_tutma_dongusu_kopruyu_durdurur(app, monkeypatch):
             app.bridges_hold_loop()
         except StopIteration:
             pass
-    assert b.sent == [] and b.paused == [True] * 3
+    # canli modda koprulere canli dongu karar verir (OpenRGB'de cihazi olan durur, olmayan tema
+    # rengini tutar); tutma dongusu her 3 sn'de durdurup ona karsi calismaz
+    assert b.sent == [] and b.paused == []
     s = app.load_settings()
     s["efekt"] = "sabit"
     app.save_settings(s)
@@ -196,3 +212,159 @@ def test_canli_modda_tutma_dongusu_kopruyu_durdurur(app, monkeypatch):
     except StopIteration:
         pass
     assert b.sent == [(1, 2, 3)]
+
+
+class Mode:
+    def __init__(self, name):
+        self.name = name
+
+
+class ModDev(Dev):
+    def __init__(self, name, typ="MOTHERBOARD"):
+        super().__init__(name, typ)
+        self.modes = [Mode("Direct"), Mode("Static")]
+        self.set_mode_n = 0
+        self.patla = 0
+
+    def set_mode(self, md, save=False):
+        self.set_mode_n += 1
+
+    def set_color(self, c, fast=False):
+        if self.patla:
+            self.patla -= 1
+            raise ConnectionError("koptu")
+        super().set_color(c, fast)
+
+
+def test_yeniden_baglaninca_mod_tekrar_ayarlanmaz(app, monkeypatch):
+    # anakart her Direct ayarinda bir an kendi rengine donup kirpiyor: cihaz basina bir kez
+    monkeypatch.setattr(app, "LIVE_RECONNECT_WAIT", 0.05, raising=False)
+    d = ModDev("MSI B550M")
+    d.patla = 2
+    baglanti = []
+
+    def fn(retries=1, wait=2.0):
+        baglanti.append(1)
+        return Client([d])
+    calistir(app, monkeypatch, "nefes", False, devs=[d], connect_fn=fn,
+             kosul=lambda ds: len(baglanti) >= 3 and ds[0].got)
+    assert len(baglanti) >= 3 and d.set_mode_n == 1
+
+
+class SabitCap(Cap):
+    grabs = 0
+
+    def grab(self):
+        type(self).grabs += 1
+        return super().grab()
+
+
+def test_ekran_ayni_renkte_yazmayi_keser(app, monkeypatch):
+    # ekran sabitken (ayni kare) yumusatma oturunca isiklara her karede ayni renk yazilmaz
+    s = app.load_settings()
+    s["efekt"] = "ekran"
+    app.save_settings(s)
+    monkeypatch.setattr(app, "gui_running", lambda: False)
+    devs = [Dev("MSI B550M")]
+    stop = threading.Event()
+    t = threading.Thread(target=app.live_loop, args=(stop,),
+                         kwargs={"fps": 60, "connect_fn": lambda retries=1, wait=2.0: Client(devs),
+                                 "capturer_cls": DegisenCap}, daemon=True)
+    t.start()
+    time.sleep(1.5)  # ekran durdu, yumusatma oturdu
+    n = len(devs[0].got)
+    time.sleep(0.5)
+    stop.set()
+    t.join(3)
+    assert n > 5 and len(devs[0].got) == n
+
+
+def test_isiklar_kapaliyken_ekran_yakalanmaz(app, monkeypatch):
+    s = app.load_settings()
+    s["isiklar_kapali"] = True
+    app.save_settings(s)
+    SabitCap.grabs = 0
+    devs = [Dev("MSI B550M")]
+    monkeypatch.setattr(app, "gui_running", lambda: False)
+    s["efekt"] = "ekran"
+    app.save_settings(s)
+    stop = threading.Event()
+    t = threading.Thread(target=app.live_loop, args=(stop,),
+                         kwargs={"fps": 30, "connect_fn": lambda retries=1, wait=2.0: Client(devs),
+                                 "capturer_cls": SabitCap}, daemon=True)
+    t.start()
+    bitis = time.time() + 5
+    while time.time() < bitis and not devs[0].got:
+        time.sleep(0.02)
+    time.sleep(0.2)
+    stop.set()
+    t.join(3)
+    assert devs[0].got and devs[0].got[-1] == (0, 0, 0)
+    assert SabitCap.grabs == 0
+
+
+def test_ekran_yakalama_arka_ucu_kayda_yazilir(app, monkeypatch):
+    kayit = []
+    monkeypatch.setattr(app, "log_error", lambda t: kayit.append(t))
+    calistir(app, monkeypatch, "ekran", False, kosul=lambda ds: all(d.got for d in ds))
+    assert sum("sahte" in k for k in kayit) == 1
+
+
+def test_bostayken_ayarlar_seyrek_okunur(app, monkeypatch):
+    s = app.load_settings()
+    s["efekt"] = "sabit"
+    app.save_settings(s)
+    gercek = app.load_settings
+    sayac = []
+    monkeypatch.setattr(app, "load_settings", lambda: sayac.append(1) or gercek())
+    monkeypatch.setattr(app, "gui_running", lambda: False)
+    stop = threading.Event()
+    t = threading.Thread(target=app.live_loop, args=(stop,), daemon=True)
+    t.start()
+    time.sleep(1.4)
+    stop.set()
+    t.join(3)
+    assert len(sayac) == 1  # bosta 3 sn'de bir
+
+
+def test_yazma_kapisi_ayni_kareyi_atlar_30_snde_tazeler(app):
+    saat = [0.0]
+    kapi = app.LiveWriteGate(clock=lambda: saat[0])
+    cl = Client([Dev("MSI B550M")])
+    s = {"hedef": "#A8E6FF", "cihazlar": {}}
+    fn = lambda name, cal: (10, 20, 30)
+    assert kapi.due(cl, s, fn, 1.0)
+    saat[0] = 1.0
+    assert not kapi.due(cl, s, fn, 1.0)
+    assert kapi.due(cl, s, lambda name, cal: (11, 20, 30), 1.0)  # renk degisti
+    assert kapi.due(cl, s, lambda name, cal: (11, 20, 30), 0.5)  # parlaklik degisti
+    assert not kapi.due(cl, s, lambda name, cal: (11, 20, 30), 0.5)
+    assert kapi.due(Client(cl.devices), s, lambda name, cal: (11, 20, 30), 0.5)  # yeni baglanti
+    kapi.reset()
+    assert kapi.due(cl, s, fn, 1.0)
+    saat[0] = 71.0
+    assert kapi.due(cl, s, fn, 1.0)  # 30 sn gecti: tazele
+
+
+def test_acilista_canli_modda_sabit_renk_yazilmaz(app, monkeypatch):
+    # acilis/uyanis tekrarlari canli modu her seferinde tema rengine cevirip kirptirmasin
+    for efekt, beklenen in (("ekran", 0), ("sabit", 1)):
+        s = app.load_settings()
+        s["efekt"] = efekt
+        s["cihazlar"] = {}
+        app.save_settings(s)
+        d = ModDev("MSI B550M")
+        yazim, kayit = [], []
+        monkeypatch.setattr(app, "headless_lock", lambda: object())
+        monkeypatch.setattr(app, "catch_up_theme", lambda st: None)
+        monkeypatch.setattr(app, "gui_running", lambda: False)
+        monkeypatch.setattr(app.time, "sleep", lambda s: None)
+        monkeypatch.setattr(app, "connect", lambda retries=1, wait=2.0: Client([d]))
+        monkeypatch.setattr(app, "apply_all", lambda *a, **k: yazim.append(1) or [])
+        monkeypatch.setattr(app, "save_to_hardware", lambda cl, st, res: kayit.append(res))
+        app.run_headless(wake=True)
+        assert (len(yazim) > 0) == bool(beklenen), efekt
+        assert d.set_mode_n == 1 and kayit  # mod bir kez ayarlandi, donanim kaydi suruyor
+        if efekt == "ekran":
+            name, out, err = kayit[-1][0]
+            assert name == "MSI B550M" and err is None and len(out) == 3

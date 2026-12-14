@@ -208,5 +208,7 @@ def test_cozunurluk_degisirse(monkeypatch):       # frame size changes 1080p -> 
 - [ ] **Step 2:** Install silently on Yusuf's PC (same script method as 1.9.0); confirm Ayarlar shows 2.0.0.
 - [ ] **Step 3:** Set Ekran senkronu; open a colourful full-screen video; Yusuf confirms case, keyboard and mouse follow the screen; Task Manager CPU for "RGB Tema Merkezi" ≤ 2 % at 30 fps (read by screenshot).
 - [ ] **Step 4:** Close the window; confirm lights keep following the screen (background helper).
+- [ ] **Step 4b:** In Ekran mode: reboot, and separately sleep/wake; lights resume following the screen with no blink to the theme colour; `rgb_tema_hata.log` shows "ekran yakalama basladi...: dxcam" (not mss).
+- [ ] **Step 4c:** In Ekran mode with G HUB and Synapse running, watch the G203 and BlackWidow for flicker for a few minutes (window open and closed).
 - [ ] **Step 5:** Switch back to Sabit; theme colour returns, Synapse bridge resumes; reboot; lights correct after one minute.
 - [ ] **Step 6:** Merge `deneme` → `main`; CI publishes 2.0.0; Yusuf's PC auto-updates? — no (already on 2.0.0); confirm the 1.9.0 → 2.0.0 auto-update path in CI's update test instead.
