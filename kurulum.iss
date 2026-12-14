@@ -28,6 +28,9 @@ SolidCompression=yes
 WizardStyle=modern
 LicenseFile=LICENSE
 ArchitecturesInstallIn64BitMode=x64compatible
+; Guncellemede calisan pencere ve arka plan yardimcisi kapatilir (penceresiz surec de dahil)
+CloseApplications=force
+RestartApplications=no
 
 [Languages]
 Name: "turkish"; MessagesFile: "compiler:Languages\Turkish.isl"
@@ -44,10 +47,13 @@ Name: "{group}\{#Ad}"; Filename: "{app}\{#Exe}"
 Name: "{autodesktop}\{#Ad}"; Filename: "{app}\{#Exe}"; Tasks: masaustu
 
 [Run]
+; arka plan yardimcisini (kisayollar, erteleme) hemen baslat; sessiz guncellemede de calisir
+Filename: "{app}\{#Exe}"; Parameters: "--arkaplan"; Flags: nowait runasoriginaluser
 Filename: "{app}\araclar\yonetici_kur.cmd"; Parameters: """{tmp}\PawnIO_setup.exe"""; Verb: runas; Flags: shellexec runhidden waituntilterminated skipifdoesntexist; StatusMsg: "Işık sürücüsü kuruluyor..."; Tasks: surucu
 Filename: "{app}\{#Exe}"; Description: "{#Ad}'ni şimdi aç"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/f /im ""{#Exe}"""; Flags: runhidden waituntilterminated; RunOnceId: "Kapat"
 ; Windows acilis kaydini ve zamanlanmis gorevleri temizler (ayarlar silinmez)
 Filename: "{app}\{#Exe}"; Parameters: "--kaldir"; Flags: runhidden waituntilterminated; RunOnceId: "Temizlik"
 
@@ -58,6 +64,17 @@ var
 procedure InitializeWizard;
 begin
   DownloadPage := CreateDownloadPage(SetupMessage(msgWizardPreparing), SetupMessage(msgPreparingDesc), nil);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  { Guncellemeden once programin kendi sureclerini kapat: penceresiz arka plan yardimcisi
+    Restart Manager ile kapatilamiyor ve kurulum yarida kaliyordu }
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im "{#Exe}"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(500);
+  Result := '';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
