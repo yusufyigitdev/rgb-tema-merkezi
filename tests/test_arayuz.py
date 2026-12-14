@@ -361,3 +361,38 @@ def test_numpy_olmadan_arayuz_yuklenir():
     env = dict(os.environ, QT_QPA_PLATFORM="offscreen")
     r = subprocess.run([sys.executable, "-c", kod], cwd=kok, capture_output=True, text=True, env=env)
     assert r.returncode == 0 and "ok" in r.stdout, r.stderr
+
+
+def test_efekt_dugmesi_gercek_sinyalle_modu_degistirir(win, monkeypatch):
+    """Pivot.insertWidget onClick'i itemClicked(bool)'a baglar: varsayilan-arguman lambda'si bool ile ezilirdi."""
+    import ekran_yakalama
+    w, calls, qapp = win
+    monkeypatch.setattr(ekran_yakalama, "Capturer", SahteYakalayici)
+    pump(qapp, 300)
+    saved = []
+    orig = w.save
+    monkeypatch.setattr(w, "save", lambda: (saved.append(w.settings.get("efekt")), orig())[1])
+    w.efekt_seg.items["ekran"].itemClicked.emit(True)
+    pump(qapp, 300)
+    assert w.settings["efekt"] == "ekran"
+    assert w.engine.get("mode") == "ekran"
+    assert not w.ekran_grup.isHidden()
+    assert "ekran" in saved  # set_mode ayari kalici yazar
+    w.efekt_seg.items["sabit"].itemClicked.emit(False)
+    pump(qapp, 300)
+    assert w.settings["efekt"] == "sabit"
+    assert w.ekran_grup.isHidden()
+
+
+def test_cihaz_sekmesi_gercek_sinyalle_paneli_degistirir(win):
+    w, calls, qapp = win
+    pump(qapp, 500)
+    keys = list(w.dev_seg.items)
+    assert len(keys) >= 2
+    hedef = keys[1]
+    w.dev_seg.items[hedef].itemClicked.emit(True)
+    pump(qapp, 100)
+    assert w.dev_stack.currentIndex() == 1
+    w.dev_seg.items[keys[0]].itemClicked.emit(False)
+    pump(qapp, 100)
+    assert w.dev_stack.currentIndex() == 0
