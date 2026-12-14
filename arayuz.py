@@ -99,6 +99,10 @@ EN_EXTRA = {
     "Işıklar ekranla, efektle ya da temayla yaşasın. Pencere kapalıyken de çalışır.":
         "Let your lights follow the screen, an effect or your theme. Works even when the window is closed.",
     "Ekran yakalanamıyor; ışıklar tema renginde kalıyor.": "The screen can't be captured; lights stay on the theme color.",
+    "Tüm cihazlar seçili tema renginde sabit yanar.": "All devices stay on the selected theme color.",
+    "Tema rengi nefes alır gibi yavaşça parlar ve söner.": "The theme color slowly glows and fades like breathing.",
+    "Hazır temaları ve kendi temalarını sırayla gezer.": "Steps through the built-in and your own themes in turn.",
+    "Işıklar ekrandaki renkleri izler.": "Lights follow the colors on your screen.",
     "Ekran renklerini daha doygun yapar.": "Makes screen colors more saturated.",
     "Yüksekse renk geçişleri daha yavaş ve yumuşak olur.": "Higher values make color changes slower and smoother.",
     "Her cihaz ekranın hangi bölgesini izlesin?": "Which part of the screen should each device follow?",
@@ -1134,8 +1138,8 @@ class MainWindow(FluentWindow):
                           ("ekran", "Ekran senkronu")):
             seg.addItem(key, T(text), onClick=lambda k=key: self.set_mode(k))
         seg.setCurrentItem(s.get("efekt", "sabit"))
-        g.addSettingCard(card_with(FIF.SYNC, T("Efekt türü"),
-                                   T("Renk döngüsü hazır temaları ve kendi temalarını sırayla gezer."), [seg]))
+        self.efekt_karti = card_with(FIF.SYNC, T("Efekt türü"), T(self.EFEKT_ACIKLAMA[s.get("efekt", "sabit")]), [seg])
+        g.addSettingCard(self.efekt_karti)
         hiz = Slider(Qt.Horizontal)
         hiz.setRange(0, 100)
         hiz.setFixedWidth(260)
@@ -1145,11 +1149,19 @@ class MainWindow(FluentWindow):
             self.engine.set(hiz=v / 100.0)
             s["efekt_hiz"] = v / 100.0
         hiz.valueChanged.connect(on_hiz)
-        g.addSettingCard(card_with(FIF.SPEED_HIGH, T("Hız"), T("yavaş ← → hızlı"), [hiz]))
+        self.hiz_karti = card_with(FIF.SPEED_HIGH, T("Hız"), T("yavaş ← → hızlı"), [hiz])
+        g.addSettingCard(self.hiz_karti)
+        self.efekt_grup = g
 
         # Ekran senkronu ayarlari: yalnizca ekran modunda gorunur
         eg = pg.section(T("Ekran senkronu"))
         self.ekran_grup = eg
+        self.efekt_sayfa = pg
+        self.ekran_kaydet = QTimer(self)
+        self.ekran_kaydet.setSingleShot(True)
+        self.ekran_kaydet.setInterval(300)
+        self.ekran_kaydet.timeout.connect(self.save)
+        self.ekran_son = None
         for key, varsayilan, ad, aciklama in (
                 ("ekran_canlilik", 0.6, "Canlılık", "Ekran renklerini daha doygun yapar."),
                 ("ekran_yumusaklik", 0.5, "Yumuşaklık", "Yüksekse renk geçişleri daha yavaş ve yumuşak olur.")):
@@ -1162,17 +1174,18 @@ class MainWindow(FluentWindow):
                 with self.engine.lock:
                     s[key] = v / 100.0
                 self.engine.request()
+                self.ekran_kaydet.start()  # 300 ms sonra tek kayit
             sl.valueChanged.connect(on_sl)
-            sl.sliderReleased.connect(self.save)
             eg.addSettingCard(card_with(FIF.PALETTE if key == "ekran_canlilik" else FIF.SPEED_OFF,
                                         T(ad), T(aciklama), [sl]))
         self.ekran_durum = CaptionLabel("")
         self.ekran_durum.setWordWrap(True)
+        self.ekran_durum.setContentsMargins(16, 6, 16, 0)
+        self.ekran_durum.setTextColor(QColor(96, 96, 96), QColor(206, 206, 206))
         eg.layout().addWidget(self.ekran_durum)
         self.yerlesim_combos = {}
         self.yerlesim_card = None
         self.rebuild_yerlesim()
-        eg.setVisible(s.get("efekt", "sabit") == "ekran")
         self.refresh_ekran_durum()
 
         g = pg.section(T("Parlaklık"))
@@ -1219,6 +1232,7 @@ class MainWindow(FluentWindow):
         gn.valueChanged.connect(on_gn)
         g.addSettingCard(card_with(FIF.QUIET_HOURS, T("Gece ışığı"), T("Gece modunda ışıkların parlaklığı"),
                                    [gn_lbl, gn]))
+        pg.lay.addStretch(1)  # sayfa pencereden uzunsa fazla bosluk sona gitsin
         return pg
 
     def set_mode(self, mode):
@@ -1228,16 +1242,45 @@ class MainWindow(FluentWindow):
         self.refresh_all()
         self.refresh_ekran_durum()
 
+    EFEKT_ACIKLAMA = {
+        "sabit": "Tüm cihazlar seçili tema renginde sabit yanar.",
+        "nefes": "Tema rengi nefes alır gibi yavaşça parlar ve söner.",
+        "dongu": "Hazır temaları ve kendi temalarını sırayla gezer.",
+        "ekran": "Işıklar ekrandaki renkleri izler.",
+    }
+
     def refresh_ekran_durum(self):
-        """Ekran senkronu grubunu moda gore goster/gizle; yakalama durumunu yaz."""
+        """Moda gore Hiz karti ve Ekran senkronu grubunu goster/gizle; yakalama durumunu yaz.
+        Yalnizca durum degistiyse dokunur (poll her turda cagirir)."""
         if not hasattr(self, "ekran_grup"):
             return
+        mod = self.settings.get("efekt", "sabit")
+        yok = mod == "ekran" and self.engine.get("ekran_backend") == "yok"
+        durum = (mod, yok)
+        if durum == self.ekran_son:
+            return
+        self.ekran_son = durum
         T = self.T
-        ekran = self.settings.get("efekt", "sabit") == "ekran"
-        self.ekran_grup.setVisible(ekran)
-        yok = ekran and self.engine.get("ekran_backend") == "yok"
+        self.efekt_karti.setContent(T(self.EFEKT_ACIKLAMA.get(mod, self.EFEKT_ACIKLAMA["sabit"])))
+        self.hiz_karti.setVisible(mod in ("nefes", "dongu"))
+        self.ekran_grup.setVisible(mod == "ekran")
         self.ekran_durum.setText(T("Ekran yakalanamıyor; ışıklar tema renginde kalıyor.") if yok else "")
         self.ekran_durum.setVisible(yok)
+        # gizlenen/gosterilen kartlar sonrasi gruplarin boyu bayat kalmasin (bosluk olusmasin)
+        QTimer.singleShot(0, self.relayout_efekt)
+        self.relayout_efekt()
+
+    def relayout_efekt(self):
+        """Gruplarin boyunu icerige gore sabitler. Sayfa QVBoxLayout oldugu icin ExpandLayout'un
+        grup boyunu kendiliginden toparlamasina guvenemeyiz; yoksa bos bosluk kalir."""
+        pg = self.efekt_sayfa
+        for g in pg.view.findChildren(SettingCardGroup):
+            g.cardLayout.invalidate()
+            h = g.cardLayout.heightForWidth(max(g.width(), 1)) + 46
+            if g is self.ekran_grup and not self.ekran_durum.isHidden():
+                h += self.ekran_durum.heightForWidth(max(g.width(), 1))
+            g.setFixedHeight(max(h, 60))
+        pg.lay.invalidate()
 
     def rebuild_yerlesim(self):
         """Cihaz yerlesimi acilir kutusunu cihaz listesine gore yeniden kurar."""
@@ -1250,6 +1293,7 @@ class MainWindow(FluentWindow):
                                           T("Her cihaz ekranın hangi bölgesini izlesin?"))
             self.ekran_grup.addSettingCard(card)
             self.yerlesim_card = card
+            card.expandAni.valueChanged.connect(lambda _v: self.relayout_efekt())
         for w in list(card.widgets):
             card.removeGroupWidget(w)
             w.deleteLater()

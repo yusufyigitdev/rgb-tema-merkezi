@@ -248,10 +248,14 @@ def test_canli_sayfa_ekran_secenekleri(win):
     cb.setCurrentIndex(2)
     assert w.settings["cihaz_yerlesimi"][name] == "sag_alt"
     # klavye varsayilan olarak "Alt kenar" gosterir
-    assert w.yerlesim_combos["Razer Blackwidow V4 X"].currentIndex() in (0, 1, 2)
+    assert w.yerlesim_combos["Razer Blackwidow V4 X"].currentIndex() == 1
+    assert w.yerlesim_combos["MSI B550M PRO-VDH (MS-7C95)"].currentIndex() == 0
+    assert w.hiz_karti.isHidden()
     w.set_mode("sabit")
     pump(qapp, 100)
     assert w.ekran_grup.isHidden()
+    w.set_mode("nefes")
+    assert not w.hiz_karti.isHidden() and w.ekran_grup.isHidden()
 
 
 def test_canli_sayfa_yakalama_yok_mesaji(win):
@@ -271,3 +275,21 @@ def test_canli_sayfa_ceviri_tam(win):
     import arayuz
     for tr in CANLI_YENI_METINLER:
         assert tr in arayuz.EN_EXTRA, tr
+
+
+def test_canli_sayfa_yerlesim_yeniden_kurulunca_cogalmaz(win):
+    w, calls, qapp = win
+    pump(qapp, 800)
+    w.build_device_tabs()
+    w.build_device_tabs()
+    pump(qapp, 100)
+    assert len(w.yerlesim_combos) == len(DEVS)
+    assert len(w.yerlesim_card.widgets) == len(DEVS)
+
+
+def test_canli_sayfa_efekt_aciklamasi_moda_uyar(win):
+    w, calls, qapp = win
+    w.set_mode("ekran")
+    a = w.efekt_karti.contentLabel.text()
+    w.set_mode("nefes")
+    assert w.efekt_karti.contentLabel.text() != a
