@@ -1,0 +1,44 @@
+# RGB Theme Center
+
+🇹🇷 [Türkçe](README.md)
+
+<p align="center"><img src="ekran_goruntuleri/acilis.png" width="520" alt="RGB Theme Center splash screen"></p>
+
+**One click puts your PC lights and your Windows look on the same color.**
+Pick a theme and your keyboard, mouse, fans, graphics card and motherboard lights, the Windows accent color (taskbar, Start, title bars) and the wallpaper all change together.
+
+## Why?
+
+One app for the lights, Windows Settings for the accent color, something else for the wallpaper… and the same color code still looks different on every device: the keyboard turns pink, the fans turn orange. RGB Theme Center fixes that:
+
+- **One-click themes:** lights + Windows accent color + wallpaper together.
+- **Per-device color matching:** tune each device's red/green/blue strength so one color really looks the same everywhere. Tuning is saved per color.
+- **Brand-independent:** Razer, Logitech, Corsair, MSI, ASUS, Gigabyte… anything [OpenRGB](https://openrgb.org) supports.
+
+## Features
+
+- 12 built-in themes, plus your own
+- Smooth fades, **Breathing** and **Color cycle** effects
+- Overall brightness, all-lights-off, **night mode** (dims lights in dark mode)
+- **Automatic light/dark theme** by sunrise/sunset or your own times; waits while you game
+- Dark/light mode, transparency, taskbar alignment, wallpaper fit, monitor brightness (DDC/CI)
+- Applies your lights at Windows startup, silently
+- Backs up your Windows settings first; one click restores them
+- Turkish and English interface (switch at the bottom-left)
+
+## Install
+
+1. **Install OpenRGB:** <https://openrgb.org/releases.html> (also install the **PawnIO** driver it asks for, for motherboard and RAM lighting).
+2. In OpenRGB: **Settings → SDK Server → Start Server** (turn on *Start at login* and *Start minimized*).
+3. Download **RGB-Tema-Merkezi-…-kurulum.exe** (installer) or **…-tasinabilir.zip** (portable) from [Releases](../../releases).
+
+> No admin rights needed. Settings live in `%APPDATA%\RGB Tema Merkezi`.
+> If Windows SmartScreen warns about an unrecognized app: **More info → Run anyway**.
+
+## Support the project
+
+RGB Theme Center is free and open source, made by one person. If you like it: ⭐ star the repo, and watch for the upcoming **Microsoft Store** version — buying it there directly supports development.
+
+## License
+
+GPL-3.0 — see [LICENSE](LICENSE).

@@ -1,5 +1,7 @@
 # RGB Tema Merkezi
 
+🇬🇧 [English](README.en.md)
+
 <p align="center"><img src="ekran_goruntuleri/acilis.png" width="520" alt="RGB Tema Merkezi açılış ekranı"></p>
 
 **Tek tıkla bilgisayarının ışıklarını ve Windows görünümünü aynı renge getirir.**
@@ -75,6 +77,14 @@ GitHub'da `main` dalına her gönderimde **Derle** iş akışı bunları otomati
 - Yalnızca Windows 10/11.
 - Çok koyu renklerde (ör. Petrol, kahverengi) LED'ler kademeli değişebilir; bu LED donanımının sınırıdır.
 - Efektler (Nefes, Renk döngüsü) program açıkken çalışır; kapatınca ışıklar seçili renkte sabit kalır.
+
+## Destek ol
+
+RGB Tema Merkezi ücretsiz ve açık kaynaklı; tek bir kişi tarafından geliştiriliyor. İşine yaradıysa:
+
+- ⭐ Bu depoya **yıldız** ver; daha çok kişinin bulmasını sağlar.
+- 🛒 Yakında **Microsoft Store** sürümü: tek tıkla kurulum ve otomatik güncelleme. Store'dan almak geliştirmeye doğrudan destek olur.
+- 💬 Hata ve öneri için [Issues](../../issues) sayfasına yaz.
 
 ## Lisans
 

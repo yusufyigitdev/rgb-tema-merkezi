@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.0.2"
+VERSION = "1.1.0"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1143,6 +1143,204 @@ def logo_pixels(n, accent, bg):
     return " ".join(rows)
 
 
+# ----------------------------------------------------------------------------
+# Dil desteği (Türkçe / English). Arayüz Türkçe yazılır; İngilizce seçiliyse
+# Tk'ye giden her "text" bu sözlükten çevrilir.
+# ----------------------------------------------------------------------------
+EN = {
+    "RGB Tema Merkezi": "RGB Theme Center", "RGB TEMA MERKEZİ": "RGB THEME CENTER",
+    "ışık  ·  renk  ·  düzen": "light  ·  color  ·  harmony",
+    "Işıklara bağlanılıyor…": "Connecting to your lights…", "Hazır": "Ready", "Hazır.": "Ready.",
+    "OpenRGB bulunamadı": "OpenRGB not found",
+    "Program zaten açık. Görev çubuğundaki pencereye bak.": "The app is already open. Check the taskbar.",
+    # menü
+    "Temalar": "Themes", "Işık efektleri": "Light effects", "Windows": "Windows",
+    "Otomatik & açılış": "Automation & startup", "Cihaz ayarı": "Device tuning",
+    "CİHAZLAR": "DEVICES", "Cihaz bulunamadı": "No devices found", "OpenRGB'yi indir ↗": "Get OpenRGB ↗",
+    "Ekran kartı": "Graphics card", "Klavye": "Keyboard", "Mouse": "Mouse", "Kulaklık": "Headset",
+    "Bellek": "Memory", "Anakart · fanlar": "Motherboard · fans",
+    "♥ Destek ol": "♥ Support", "Dil": "Language",
+    # temalar
+    "Buz mavisi": "Ice blue", "Soğuk beyaz": "Cool white", "Turkuaz": "Turquoise", "Petrol": "Deep teal",
+    "Gök mavisi": "Sky blue", "Elektrik mavisi": "Electric blue", "Neon mor": "Neon purple",
+    "Lavanta": "Lavender", "Nane": "Mint", "Zümrüt": "Emerald", "Sakura": "Sakura", "Sıcak beyaz": "Warm white",
+    "Bir temaya tıkla: ışıklar yumuşakça geçer, Windows vurgu rengi ve duvar kâğıdı da birlikte değişir.":
+        "Click a theme: your lights fade over, and the Windows accent color and wallpaper change with them.",
+    "Hazır temalar": "Built-in themes", "Kendi temalarım": "My themes",
+    "Şu anki rengi tema olarak kaydet. Silmek için temaya sağ tıkla.":
+        "Save the current color as a theme. Right-click a theme to delete it.",
+    "Şu anki rengi kaydet": "Save current color", "Özel renk ve seçenekler": "Custom color & options",
+    "Uygula": "Apply", "Renk seç…": "Pick color…", "Renk seç": "Pick color", "Renk kodu": "Color code",
+    "Tema seçince Windows vurgu rengini de değiştir": "Also change the Windows accent color",
+    "görev çubuğu, Başlat, pencere başlıkları": "taskbar, Start, title bars",
+    "Tema seçince duvar kâğıdını da değiştir": "Also change the wallpaper",
+    "Windows'u eski haline döndür": "Restore original Windows look",
+    "Windows renkleri ve duvar kâğıdı eski haline döndü.": "Windows colors and wallpaper restored.",
+    "Geri dönülecek yedek yok (henüz tema uygulanmamış).": "Nothing to restore yet (no theme applied).",
+    "Kendi temam": "My theme", "Tema adı:": "Theme name:", "Windows renkleri": "Windows colors",
+    "duvar kâğıdı": "wallpaper",
+    # efektler
+    "Efektler program açıkken çalışır. Program kapanınca ışıklar seçili renkte sabit kalır.":
+        "Effects run while the app is open. When you close it, the lights stay on the selected color.",
+    "Canlı önizleme": "Live preview", "Efekt": "Effect", "Sabit": "Static", "Nefes": "Breathing",
+    "Renk döngüsü": "Color cycle", "Hız": "Speed", "yavaş ← → hızlı": "slow ← → fast",
+    "Renk döngüsü hazır temaları ve kendi temalarını sırayla gezer. Koyu renklerde fan ışıkları kademeli değişebilir; bu LED'lerin sınırı.":
+        "Color cycle steps through the built-in themes and your own. With dark colors fan LEDs may change in steps; that is a hardware limit.",
+    "Işıklar sabit.": "Lights are static.", "Nefes efekti: ışıklar yavaşça sönüp parlıyor.": "Breathing: the lights slowly dim and glow.",
+    "Renk döngüsü: temalar arasında yumuşak geçiş.": "Color cycle: smooth fades between themes.",
+    "Parlaklık": "Brightness", "Genel ışık": "Overall light",
+    "%  — tüm cihazları birlikte kısar, renk ayarlarını bozmaz": "%  — dims every device together without changing color tuning",
+    "Tüm ışıkları kapat": "Turn off all lights", "Işıklar kapatıldı.": "Lights turned off.", "Işıklar açıldı.": "Lights turned on.",
+    "Koyu temaya geçince ışıkları kıs (gece modu)": "Dim the lights in dark mode (night mode)",
+    "Otomatik açık/koyu tema ile birlikte çalışır": "works with automatic light/dark theme",
+    "Gece ışığı": "Night light",
+    # windows
+    "Windows görünümü": "Windows appearance",
+    "Kişiselleştirme Merkezi'ndeki ayarların hepsi burada.": "All your Windows personalization in one place.",
+    "Görünüm": "Appearance", "Tema": "Theme", "Koyu": "Dark", "Açık": "Light", "Görev çubuğu": "Taskbar",
+    "Ortada": "Center", "Solda": "Left", "Şeffaflık efektleri": "Transparency effects",
+    "Vurgu rengi: Başlat ve görev çubuğu": "Accent color on Start and taskbar",
+    "Vurgu rengi: pencere başlıkları ve kenarlıkları": "Accent color on title bars and borders",
+    "Vurgu rengi yerleri ayarlandı": "Accent color places updated",
+    "Koyu tema": "Dark mode", "Açık tema (vurgu rengi görev çubuğunda koyu temada görünür)":
+        "Light mode (the taskbar shows the accent color only in dark mode)",
+    "Duvar kâğıdı": "Wallpaper", "Kendi duvar kâğıdımı seç…": "Choose my own wallpaper…",
+    "Duvar kâğıdı seç": "Choose wallpaper", "Duvar kâğıdı değişti": "Wallpaper changed", "Yerleşim": "Fit",
+    "Doldur": "Fill", "Sığdır": "Fit", "Uzat": "Stretch", "Döşe": "Tile", "Ortala": "Center", "Yay": "Span",
+    "Ekran": "Display",
+    "Monitör parlaklığı DDC/CI ile ayarlanır (monitör menüsünde DDC/CI açık olmalı).":
+        "Monitor brightness uses DDC/CI (DDC/CI must be enabled in your monitor's menu).",
+    "Araçlar": "Tools", "Gezgini yeniden başlat": "Restart Explorer", "Gezgin yeniden başlatıldı": "Explorer restarted",
+    "Gezgin yeniden başlatılınca görev çubuğu bir an kaybolup geri gelir; açık pencereler kapanmaz.":
+        "Restarting Explorer makes the taskbar blink for a moment; open windows stay open.",
+    "Resimler": "Images", "Tüm dosyalar": "All files",
+    # otomatik
+    "Bunlar program kapalıyken de çalışır.": "These keep working even when the app is closed.",
+    "Otomatik açık / koyu tema": "Automatic light / dark theme",
+    "Oyun ya da tam ekran uygulama açıkken geçiş bekler (en fazla 2 saat).":
+        "Waits while a game or full-screen app is running (up to 2 hours).",
+    "Otomatik geçiş": "Automatic switching", "Gün doğumu / batımına göre": "Follow sunrise / sunset",
+    "Şehir": "City", "Kendi saatlerim:  Açık": "My own times:  Light", "Saatleri kaydet": "Save times",
+    "Otomatik tema kapalı": "Automatic theme off", "Saat SS:DD biçiminde olmalı (ör. 07:30)": "Use HH:MM format (e.g. 07:30)",
+    "Geçişte değişenler": "What changes on switch",
+    "Otomatik geçişte o temaya ait duvar kâğıdı ve monitör parlaklığı da uygulanır.":
+        "On each switch, that mode's wallpaper and monitor brightness are applied too.",
+    "Açık tema duvar kâğıdı": "Light mode wallpaper", "Koyu tema duvar kâğıdı": "Dark mode wallpaper",
+    "Açık tema parlaklığı": "Light mode brightness", "Koyu tema parlaklığı": "Dark mode brightness",
+    "Seç…": "Choose…", "Temizle": "Clear", "değişmesin": "unchanged", "Şimdiki parlaklığı kullan": "Use current brightness",
+    "Kaydedildi.": "Saved.",
+    "Windows açılışı": "Windows startup",
+    "Bilgisayar açılınca ışıkları ve parlaklığı uygula": "Apply lights and brightness when Windows starts",
+    "pencere açılmadan, arka planda": "in the background, no window",
+    "Masaüstüne kısayol oluştur": "Create desktop shortcut", "Masaüstüne kısayol oluşturuldu.": "Desktop shortcut created.",
+    "Kişiselleştirme Merkezi": "Personalization Center",
+    "Aynı ayarları değiştiren iki program çakışmasın diye kapalı tutulur. Program silinmez, istersen geri açarsın.":
+        "Kept closed so two apps don't fight over the same settings. Nothing is deleted; you can turn it back on.",
+    "Kontrol ediliyor…": "Checking…", "Kapat ve açılışta başlatma": "Close it and don't start at login",
+    "Açılışta yeniden etkinleştir": "Re-enable at login",
+    "Kişiselleştirme Merkezi kapatıldı, açılışta başlamayacak.": "Personalization Center closed and won't start at login.",
+    "Kişiselleştirme Merkezi açılışta yeniden başlayacak.": "Personalization Center will start at login again.",
+    "ÇALIŞIYOR": "RUNNING", "kapalı": "off", "açık": "on", "başlıyor": "starts", "başlamıyor (devre dışı)": "doesn't start (disabled)",
+    "açılışta başlatma kaydı bulunamadı": "no startup entry found",
+    # cihaz
+    "Renk eşitleme": "Color matching",
+    "Aynı renk her cihazda aynı görünsün diye. Ayarlar her renk için ayrı saklanır.":
+        "So the same color looks the same on every device. Settings are saved per color.",
+    "Genel ışık şiddeti": "Overall intensity", "Kırmızı gücü": "Red strength", "Yeşil gücü": "Green strength",
+    "Mavi gücü": "Blue strength", "Gama": "Gamma", "Fazla turuncu/kırmızıysa azalt": "Lower it if too orange/red",
+    "Sarı görünürse azalt": "Lower it if it looks yellow", "Pembe görünürse azalt": "Lower it if it looks pink",
+    "Koyu tonlar fazla parlaksa büyüt": "Raise it if dark shades are too bright",
+    "Bu cihazı varsayılana döndür": "Reset this device", "Cihaz yok": "No devices",
+    "Bölge ayarı (her bağlantı ayrı, 1.00 = cihaz ayarıyla aynı)": "Zone tuning (each header separately, 1.00 = same as device)",
+    "LED başına ayar  (Canlılık: solgunluğu/grimsiliği giderir)": "Per-LED tuning  (Vividness removes a washed-out/greyish look)",
+    "Kırmızı": "Red", "Yeşil": "Green", "Mavi": "Blue", "Canlılık": "Vividness",
+    "Işıklı cihazlarına ulaşmak için OpenRGB gerekiyor.": "OpenRGB is needed to reach your RGB devices.",
+    "1) OpenRGB'yi indirip kur.   2) OpenRGB'de Settings → SDK Server → Start Server.   3) Bu program kendiliğinden bağlanır.":
+        "1) Download and install OpenRGB.   2) In OpenRGB: Settings → SDK Server → Start Server.   3) This app connects by itself.",
+    "OpenRGB'yi indir": "Get OpenRGB",
+    "● OpenRGB bağlı": "● OpenRGB connected", "● OpenRGB bulunamadı — indirmek için tıkla": "● OpenRGB not found — click to download",
+    "OpenRGB bulunamadı — ışıklar olmadan çalışıyorum. OpenRGB açılınca kendim bağlanırım.":
+        "OpenRGB not found — running without lights. I'll connect as soon as OpenRGB starts.",
+    "Bağlantı koptu, yeniden bağlanıyor…": "Connection lost, reconnecting…",
+    "Dil değişikliği için program yeniden başlıyor…": "Restarting the app to change the language…",
+    "ortada": "centered", "solda": "left",
+}
+EN_PATTERNS = [
+    (r"Aktif tema: (.+)", "Active theme: {0}"), (r"Özel renk (.+)", "Custom color {0}"),
+    (r"Efekt: (.+)", "Effect: {0}"), (r"Işık: %(\d+)", "Light: {0}%"), (r"Işık: (.+)", "Light: {0}"), (r"Şu an: (.+)", "Now: {0}"),
+    (r"açılışta: (.+)", "at login: {0}"), (r"Tema: (.+?)  \(ışıklar(.*)\)", "Theme: {0}  (lights{1})"),
+    (r"“(.+)” kaydedildi\.", "“{0}” saved."), (r"“(.+)” silindi\.", "“{0}” deleted."),
+    (r"“(.+)” temasını sil", "Delete theme “{0}”"),
+    (r"Bu cihaza giden değer: (.*)", "Sent to this device: {0}"), (r"Şu an ayarlanan renk: (.+)", "Tuning color: {0}"),
+    (r"Monitör parlaklığı %(\d+) olarak kaydedildi\.", "Monitor brightness saved as {0}%."),
+    (r"Monitör parlaklığı %(\d+)", "Monitor brightness {0}%"),
+    (r"Otomatik tema açık: (.+) açık, (.+) koyu", "Automatic theme on: light at {0}, dark at {1}"),
+    (r"(\d+) cihaz bulundu\.", "{0} device(s) found."),
+    (r"(.+): bugün (.+) / (.+) — mevsime göre kendini günceller", "{0}: today {1} / {2} — follows the seasons"),
+    (r"Şehir: (.+)", "City: {0}"), (r"Görev çubuğu (.+)", "Taskbar {0}"), (r"Şeffaflık (.+)", "Transparency {0}"),
+    (r"Açılışta ışıkları uygulama: (.+)", "Apply lights at startup: {0}"), (r"Yerleşim: (.+)", "Fit: {0}"),
+    (r"Hata: (.+)", "Error: {0}"), (r"Ayarların burada saklanır: (.+)", "Your settings are stored in: {0}"),
+    (r"(.+) HATA", "{0} ERROR"),
+]
+LANG = {"v": "tr"}
+
+
+def T(s):
+    """Arayüz metnini seçili dile çevirir (Türkçe ise olduğu gibi döner)."""
+    import re
+    if LANG["v"] == "tr" or not isinstance(s, str) or not s:
+        return s
+    if s in EN:
+        return EN[s]
+    if "   ·   " in s:
+        return "   ·   ".join(T(p) for p in s.split("   ·   "))
+    for pat, tpl in EN_PATTERNS:
+        m = re.fullmatch(pat, s, re.S)
+        if m:
+            parts = []
+            for g in m.groups():
+                if g.startswith(", "):  # ", Windows renkleri, duvar kâğıdı"
+                    parts.append(", " + ", ".join(T(x) for x in g[2:].split(", ")))
+                else:
+                    parts.append(T(g) if g in EN else g)
+            return tpl.format(*parts)
+    return s
+
+
+def detect_language(settings):
+    if settings.get("dil") in ("tr", "en"):
+        return settings["dil"]
+    try:
+        import ctypes
+        if ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF == 0x1F:
+            return "tr"
+        return "en"
+    except Exception:
+        return "tr"
+
+
+def install_tk_translation(tk):
+    """Tk'ye giden tüm 'text' seçeneklerini (etiket, düğme, tuval yazıları) çevirir."""
+    if getattr(tk.Misc, "_tr_patched", False):
+        return
+    orig = tk.Misc._options
+
+    def _options(self, cnf, kw=None):
+        res = orig(self, cnf, kw)
+        if LANG["v"] == "tr":
+            return res
+        out = list(res)
+        for i in range(0, len(out) - 1, 2):
+            if out[i] == "-text" and isinstance(out[i + 1], str):
+                out[i + 1] = T(out[i + 1])
+        return tuple(out)
+    tk.Misc._options = _options
+    tk.Misc._tr_patched = True
+
+
+SUPPORT_URL = "https://github.com/yusufyigitdev/rgb-tema-merkezi#destek-ol"
+
+
 def run_gui():
     import math
     import queue
@@ -1151,10 +1349,14 @@ def run_gui():
     import tkinter.font as tkfont
     from tkinter import colorchooser, filedialog, messagebox, simpledialog, ttk
 
+    LANG["v"] = detect_language(load_settings())
+    install_tk_translation(tk)
+    if "--bekle" in sys.argv:
+        time.sleep(1.5)  # dil degisikliginden sonra eski pencerenin kapanmasini bekle
     lock = single_instance()
     if lock is None:
         r = tk.Tk(); r.withdraw()
-        messagebox.showinfo("RGB Tema Merkezi", "Program zaten açık. Görev çubuğundaki pencereye bak.")
+        messagebox.showinfo(T("RGB Tema Merkezi"), T("Program zaten açık. Görev çubuğundaki pencereye bak."))
         r.destroy()
         return
 
@@ -1166,7 +1368,7 @@ def run_gui():
 
     settings = load_settings()
     root = tk.Tk()
-    root.title("RGB Tema Merkezi")
+    root.title(T("RGB Tema Merkezi"))
     S = max(1.0, root.winfo_fpixels("1i") / 96.0)
 
     def px(n):
@@ -1313,7 +1515,7 @@ def run_gui():
     rnd = random.Random(7)
     parts = [(rnd.random(), rnd.random(), rnd.uniform(0.3, 1.0), rnd.uniform(0, 6.28)) for _ in range(34)]
     LX, LY, LS = SW_ / 2, SH_ * 0.38, px(66)
-    word = "RGB TEMA MERKEZİ"
+    word = T("RGB TEMA MERKEZİ")
     wf = tkfont.Font(root=root, family="Segoe UI Semibold", size=20)
     spacing = px(7)
     widths = [wf.measure(ch_) for ch_ in word]
@@ -1479,6 +1681,7 @@ def run_gui():
     class Pill(tk.Canvas):
         def __init__(self, parent, text, command=None, kind="ghost", bg=PANEL, width=None):
             f = fnt(F_BB if kind == "accent" else F_B)
+            text = T(text)
             self.w = width or f.measure(text) + px(30)
             self.h = px(32)
             super().__init__(parent, width=self.w, height=self.h, bg=bg, highlightthickness=0,
@@ -1525,7 +1728,7 @@ def run_gui():
         def __init__(self, parent, options, var, command=None, bg=PANEL, seg_w=None):
             f = fnt(F_B)
             self.opts = options  # [(deger, yazi)]
-            self.sw = seg_w or max(f.measure(t) for _, t in options) + px(30)
+            self.sw = seg_w or max(f.measure(T(t)) for _, t in options) + px(30)
             self.w, self.h = self.sw * len(options) + px(6), px(34)
             super().__init__(parent, width=self.w, height=self.h, bg=bg, highlightthickness=0,
                              cursor="hand2")
@@ -2220,7 +2423,7 @@ def run_gui():
         set_status("“{}” silindi.".format(name))
 
     def save_custom():
-        name = simpledialog.askstring("Kendi temam", "Tema adı:", parent=root)
+        name = simpledialog.askstring(T("Kendi temam"), T("Tema adı:"), parent=root)
         if not name or not name.strip():
             return
         name = name.strip()[:22]
@@ -2267,7 +2470,7 @@ def run_gui():
     Pill(r, "Uygula", lambda: set_target(hex_var.get()), kind="accent").pack(side="left")
 
     def pick_color():
-        res = colorchooser.askcolor(color=settings["hedef"], title="Renk seç")
+        res = colorchooser.askcolor(color=settings["hedef"], title=T("Renk seç"))
         if res and res[1]:
             set_target(res[1])
     Pill(r, "Renk seç…", pick_color).pack(side="left", padx=px(8))
@@ -2435,8 +2638,8 @@ def run_gui():
     r = row(b, 0)
 
     def own_wall():
-        pth = filedialog.askopenfilename(title="Duvar kâğıdı seç",
-                                         filetypes=[("Resimler", "*.jpg *.jpeg *.png *.bmp"), ("Tüm dosyalar", "*.*")])
+        pth = filedialog.askopenfilename(title=T("Duvar kâğıdı seç"),
+                                         filetypes=[(T("Resimler"), "*.jpg *.jpeg *.png *.bmp"), (T("Tüm dosyalar"), "*.*")])
         if pth:
             run_bg(set_wallpaper, "Duvar kâğıdı değişti", os.path.normpath(pth))
     Pill(r, "Kendi duvar kâğıdımı seç…", own_wall, kind="accent").pack(side="left")
@@ -2580,7 +2783,7 @@ def run_gui():
         return os.path.basename(v) if v else "değişmesin"
 
     def pick_for(key):
-        pth = filedialog.askopenfilename(title="Duvar kâğıdı seç", filetypes=[("Resimler", "*.jpg *.jpeg *.png *.bmp")])
+        pth = filedialog.askopenfilename(title=T("Duvar kâğıdı seç"), filetypes=[(T("Resimler"), "*.jpg *.jpeg *.png *.bmp")])
         if pth:
             settings[key] = os.path.normpath(pth)
             save_settings(settings)
@@ -2831,9 +3034,41 @@ def run_gui():
             dev_items.append((dev.name, dot))
 
     side.create_text(px(24), 0, text="v" + VERSION, anchor="w", font=("Segoe UI", 8), fill=DIM, tags="ver")
+    side.create_text(px(24), 0, text="♥ Destek ol", anchor="w", font=F_BB, fill=ACC(), tags=("sup", "supt"))
+    side.tag_bind("sup", "<Button-1>", lambda e: __import__("webbrowser").open(SUPPORT_URL))
+    side.create_text(px(24), 0, text="TR", anchor="w", font=F_S, tags=("lang", "lang_tr"))
+    side.create_text(px(24), 0, text="·", anchor="w", font=F_S, fill=DIM, tags=("lang", "lang_dot"))
+    side.create_text(px(24), 0, text="EN", anchor="w", font=F_S, tags=("lang", "lang_en"))
+
+    def lang_colors():
+        side.itemconfig("lang_tr", fill=ACC() if LANG["v"] == "tr" else MUTED)
+        side.itemconfig("lang_en", fill=ACC() if LANG["v"] == "en" else MUTED)
+        side.itemconfig("supt", fill=ACC())
+    accent_listeners.append(lang_colors)
+    lang_colors()
+
+    def switch_lang(code):
+        if code == LANG["v"]:
+            return
+        settings["dil"] = code
+        save_settings(settings)
+        set_status(T("Dil değişikliği için program yeniden başlıyor…"))
+        try:
+            subprocess.Popen(launch_cmd("--bekle"))
+        except Exception as e:
+            log_error("dil: " + repr(e))
+            return
+        root.after(300, on_close)
+    side.tag_bind("lang_tr", "<Button-1>", lambda e: switch_lang("tr"))
+    side.tag_bind("lang_en", "<Button-1>", lambda e: switch_lang("en"))
 
     def place_ver(e=None):
-        side.coords("ver", px(24), side.winfo_height() - px(16))
+        h = side.winfo_height()
+        side.coords("ver", px(24), h - px(16))
+        side.coords("supt", px(24), h - px(66))
+        side.coords("lang_tr", px(24), h - px(40))
+        side.coords("lang_dot", px(44), h - px(40))
+        side.coords("lang_en", px(54), h - px(40))
     side.bind("<Configure>", place_ver)
     build_devlist()
 
