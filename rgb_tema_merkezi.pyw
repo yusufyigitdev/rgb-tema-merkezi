@@ -1040,11 +1040,11 @@ def run_resident():
     import threading
     hk = load_settings().get("kisayollar", True)
     if hk:
-        threading.Thread(target=hotkey_loop, daemon=True).start()
+        threading.Thread(target=hotkey_loop, name="kisayollar", daemon=True).start()
     if load_settings().get("uyumlu_mod", True):
         start_bridges()
-        threading.Thread(target=bridges_hold_loop, daemon=True).start()
-    threading.Thread(target=live_loop, args=(threading.Event(),), daemon=True).start()
+        threading.Thread(target=bridges_hold_loop, name="kopru-tutma", daemon=True).start()
+    threading.Thread(target=live_loop, args=(threading.Event(),), name="canli-dongu", daemon=True).start()
     next_update = time.time() + 120  # acilistan 2 dk sonra, sonra 6 saatte bir
     while True:
         try:
@@ -1070,10 +1070,62 @@ def catch_up_theme(settings):
     auto_tick()
 
 
+GUI_MUTEX = "Local\\RGBTemaMerkezi_Pencere"
+_gui_mutex = []  # pencere surecinin mutex tutamaci: surec boyunca acik kalir
+
+
+_k32_cache = []
+
+
+def _kernel32():
+    """Windows'ta kernel32 (testlerde degistirilir), degilse None."""
+    if sys.platform != "win32":
+        return None
+    if _k32_cache:
+        return _k32_cache[0]
+    import ctypes
+    from ctypes import wintypes
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+    k.CreateMutexW.restype = ctypes.c_void_p
+    k.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
+    k.OpenMutexW.restype = ctypes.c_void_p
+    k.CloseHandle.argtypes = [ctypes.c_void_p]
+    _k32_cache.append(k)
+    return k
+
+
+def mark_gui_running():
+    """Pencere sureci acilista cagirir: adli mutex pencere varligini aninda gosterir."""
+    try:
+        k = _kernel32()
+        if k is not None and not _gui_mutex:
+            h = k.CreateMutexW(None, False, GUI_MUTEX)
+            if h:
+                _gui_mutex.append(h)  # kapatilmaz: surec bitince Windows birakir
+    except Exception as e:
+        log_error("pencere isareti: " + repr(e))
+
+
 def gui_running():
+    """Pencere acik mi? Windows'ta adli mutex (aninda). Eskiden TCP baglantisiydi: Windows'ta
+    kapali loopback portuna baglanti zaman asimina kadar bekliyordu (0.5 sn) ve arka plan canli
+    dongusu 1.8 fps'e dusuyordu. Windows disinda kisa zaman asimli TCP yoklamasi kalir."""
+    k = None
+    try:
+        k = _kernel32()
+    except Exception:
+        k = None
+    if k is not None:
+        h = k.OpenMutexW(0x00100000, False, GUI_MUTEX)  # SYNCHRONIZE
+        if h:
+            k.CloseHandle(h)
+            return True
+        import ctypes
+        return getattr(ctypes, "get_last_error", lambda: 0)() == 5  # erisim engeli: mutex var
     import socket
     try:
-        with socket.create_connection(("127.0.0.1", 56743), timeout=0.5):
+        with socket.create_connection(("127.0.0.1", 56743), timeout=0.05):
             return True
     except OSError:
         return False
@@ -1099,7 +1151,7 @@ def _lock_port(port):
                 c.close()
             except OSError:
                 return
-    threading.Thread(target=serve, daemon=True).start()
+    threading.Thread(target=serve, name="kilit-kabul", daemon=True).start()
     return sk
 
 
@@ -1618,7 +1670,7 @@ def running_exes():
     if time.time() - _running_cache["t"] >= 10 and not _running_cache.get("busy"):
         import threading
         _running_cache["busy"] = True
-        threading.Thread(target=_scan_running, daemon=True).start()
+        threading.Thread(target=_scan_running, name="uretici-tarama", daemon=True).start()
     return _running_cache["v"]
 
 
@@ -2194,7 +2246,7 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
     Pencere aciksa ya da mod sabitse hicbir sey yazmaz (tek yazici kurali). Pencerenin
     LightEngine'inin kucuk bir yerel esdegeri; renkler ayni isik_motoru islevlerinden gelir."""
     from isik_motoru import (ROLES, Smoother, analyze_screen, breathe_level, cycle_colors,
-                             device_role)
+                             device_role, ekran_renk)
     connect_fn = connect_fn or connect
     client, cap, smooth = None, None, {}
     gate = LiveWriteGate(clock)
@@ -2207,7 +2259,7 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
     t0 = clock()
     last_log = 0.0
     cap_dead = False
-    gui_at, gui_on = -1e9, False  # gui_running bir TCP baglantisi: en cok 0.25 sn'de bir sorulur
+    gui_at, gui_on = -1e9, False  # gui_running en cok 0.25 sn'de bir sorulur (Windows'ta mutex: aninda)
 
     def kapat_capturer():
         nonlocal cap
@@ -2241,7 +2293,11 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
             mode = settings.get("efekt", "sabit")
             tz.tick(mode)
             if now - gui_at >= 0.25 and mode in LIVE_MODES:
+                if tz.on:
+                    _t = pc()
                 gui_on, gui_at = gui_running(), now
+                if tz.on:
+                    tz.ekle("gui", (pc() - _t) * 1000)
             if mode not in LIVE_MODES or gui_on:
                 kapat_capturer()
                 cap_dead = False
@@ -2295,24 +2351,27 @@ def live_loop(stop, fps=30, connect_fn=None, capturer_cls=None, clock=time.monot
                     if kare is not None:
                         if tz.on:
                             _t = pc()
-                        bolge = analyze_screen(kare, float(snap.get("ekran_canlilik", 0.6)))
+                        bolge = analyze_screen(kare, 0.0)  # canlilik ekran_renk'te uygulanir
                         if tz.on:
                             tz.ekle("analiz", (pc() - _t) * 1000)
                 except Exception as e:
                     hata("ekran analizi (arka plan): " + repr(e))
                 yum = float(snap.get("ekran_yumusaklik", 0.5))
                 alpha = 0.6 - 0.5 * min(1.0, max(0.0, yum))
-                renk = {}
+                vivid = float(snap.get("ekran_canlilik", 0.6))
+                renk, ham = {}, {}
                 if tz.on:
                     _t = pc()
                 for r in ROLES:
                     sm = smooth.setdefault(r, Smoother(alpha))
                     sm.alpha = alpha
                     c = sm.step(bolge[r])
-                    renk[r] = c if c is not None else hex_to_rgb(snap["hedef"])
+                    ham[r] = c
+                    # yumusatmadan sonra, calibrate'ten once: ton korunur, LED'ler sonmez
+                    renk[r] = ekran_renk(c, vivid) if c is not None else hex_to_rgb(snap["hedef"])
                 if tz.on:
                     tz.ekle("yumusat", (pc() - _t) * 1000)
-                    tz.kaydet(hedef=renk)
+                    tz.kaydet(hedef=renk, ham=ham)
                 tipler = {d.name: getattr(getattr(d, "type", None), "name", None) for d in client.devices}
                 yerlesim = dict(snap.get("cihaz_yerlesimi", {}))
 
@@ -3074,6 +3133,7 @@ def run_gui():
         messagebox.showinfo(T("RGB Tema Merkezi"), T("Program zaten açık. Görev çubuğundaki pencereye bak."))
         r.destroy()
         return
+    mark_gui_running()  # arka plan yardimcisi pencereyi aninda gorsun (gui_running)
 
     try:
         start_bridges()
@@ -3089,7 +3149,7 @@ def run_gui():
             start_resident()
         except Exception as e:
             log_error("arka plan baslatma: " + repr(e))
-    threading.Thread(target=_wake_bg, daemon=True).start()
+    threading.Thread(target=_wake_bg, name="uyanis-gorevi", daemon=True).start()
 
     if os.environ.get("RGB_ARAYUZ") != "eski":
         try:  # Windows 11 (Fluent) arayuzu; yuklenemezse eski arayuz acilir
@@ -3238,7 +3298,7 @@ def run_gui():
         except Exception as e:
             boot_res["err"] = e
         boot_res["done"] = True
-    threading.Thread(target=boot_connect, daemon=True).start()
+    threading.Thread(target=boot_connect, name="acilis-baglanti", daemon=True).start()
 
     KEY = "#010203"
     SW_, SH_ = px(620), px(400)
@@ -4088,7 +4148,7 @@ def run_gui():
                 log_error("{}: {}".format(getattr(fn, "__name__", "islem"), repr(e)))
                 msg = "Hata: {}".format(e)
                 root.after(0, lambda: set_status(msg, error=True))
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, name="arka-is", daemon=True).start()
 
     # ================================================================== SAYFA: TEMALAR
     p = make_page("temalar")
@@ -4158,7 +4218,7 @@ def run_gui():
                     msgs.append(title + " HATA")
             root.after(0, lambda: set_status("Tema: {}  (ışıklar{})".format(
                 tr_ad(name), (", " + ", ".join(msgs)) if msgs else "")))
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, name="arka-is", daemon=True).start()
 
     def card_menu(e, cw):
         m = tk.Menu(root, tearoff=0, bg=PANEL2, fg=TEXT, activebackground=BORDER, activeforeground=TEXT)
@@ -4436,7 +4496,7 @@ def run_gui():
                 br_var.set(v)
             br_state["ready"] = True
         root.after(0, done)
-    threading.Thread(target=load_br, daemon=True).start()
+    threading.Thread(target=load_br, name="parlaklik-oku", daemon=True).start()
 
     c, b = card(p, "Araçlar")
     c.pack(fill="x", pady=(px(12), px(8)))
@@ -4668,7 +4728,7 @@ def run_gui():
         def job():
             time.sleep(32)  # eski yardimci 30 sn icinde kapanir
             start_resident()
-        threading.Thread(target=lambda: _quiet(job), daemon=True).start()
+        threading.Thread(target=lambda: _quiet(job), name="kisayol-kayit", daemon=True).start()
 
     def save_bg():
         settings["arkaplan"] = bg_var.get()
@@ -4737,7 +4797,7 @@ def run_gui():
         side="left", padx=px(8))
     if sys.platform == "win32":
         threading.Thread(target=lambda: (lambda r: root.after(0, lambda: km_show(r)))(km_status()),
-                         daemon=True).start()
+                         name="km-durum", daemon=True).start()
 
     # ================================================================== SAYFA: CIHAZ AYARI
     p = make_page("cihaz")
@@ -4953,7 +5013,7 @@ def run_gui():
                 la, da = (sun_times(settings=settings) if settings.get("oto_gunes", True)
                           else (settings.get("oto_acik", "07:30"), settings.get("oto_koyu", "17:30")))
                 set_auto_theme(True, la, da)
-        threading.Thread(target=lambda: _safe(refresh_registrations), daemon=True).start()
+        threading.Thread(target=lambda: _safe(refresh_registrations), name="kayit-tazele", daemon=True).start()
 
     def update_check():
         if PACKAGED:
@@ -4970,7 +5030,7 @@ def run_gui():
                 import webbrowser
                 webbrowser.open(res[1])
         root.after(4000, ask)
-    threading.Thread(target=lambda: _safe(update_check), daemon=True).start()
+    threading.Thread(target=lambda: _safe(update_check), name="guncelleme", daemon=True).start()
 
     build_cards()
     build_tabs()
@@ -5040,7 +5100,7 @@ def run_gui():
             pass
     globals()["save_settings"] = save_and_mark
 
-    th = threading.Thread(target=engine, daemon=True)
+    th = threading.Thread(target=engine, name="isik-motoru", daemon=True)
     th.start()
 
     def autosave():
@@ -5204,7 +5264,7 @@ if __name__ == "__main__":
             log_error("arka plan: " + repr(e))
     elif "--uygula" in sys.argv:
         import threading
-        threading.Thread(target=lambda: _quiet(run_resident), daemon=False).start()
+        threading.Thread(target=lambda: _quiet(run_resident), name="arka-plan", daemon=False).start()
         try:
             run_headless()
         except Exception as e:

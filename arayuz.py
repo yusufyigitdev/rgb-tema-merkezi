@@ -24,7 +24,8 @@ from qfluentwidgets import (Action, BodyLabel, CaptionLabel, CardWidget, ColorDi
                             StrongBodyLabel, SubtitleLabel, SwitchButton, SystemThemeListener, Theme,
                             TitleLabel, TransparentPushButton, isDarkTheme, setTheme, setThemeColor)
 
-from isik_motoru import ROLES, Smoother, analyze_screen, breathe_level, cycle_colors, device_role
+from isik_motoru import (ROLES, Smoother, analyze_screen, breathe_level, cycle_colors, device_role,
+                         ekran_renk)
 
 # Yeni arayuzun Ingilizce metinleri (ana programdaki EN sozlugune eklenir)
 EN_EXTRA = {
@@ -452,30 +453,31 @@ class LightEngine:
                         tz.ekle("grab", (pc() - _t) * 1000)
                         tz.kaydet(arka=getattr(cap, "backend", None))
                     if kare is not None:
-                        with self.lock:
-                            vivid = float(self.settings.get("ekran_canlilik", 0.6))
                         if tz.on:
                             _t = pc()
-                        bolge = analyze_screen(kare, vivid)
+                        bolge = analyze_screen(kare, 0.0)  # canlilik ekran_renk'te uygulanir
                         if tz.on:
                             tz.ekle("analiz", (pc() - _t) * 1000)
                 except Exception as e:
                     m.log_error("ekran analizi: " + repr(e))
                 with self.lock:
                     yum = float(self.settings.get("ekran_yumusaklik", 0.5))
+                    vivid = float(self.settings.get("ekran_canlilik", 0.6))
                     yerlesim = dict(self.settings.get("cihaz_yerlesimi", {}))
                 alpha = 0.6 - 0.5 * min(1.0, max(0.0, yum))
-                renk = {}
+                renk, ham = {}, {}
                 if tz.on:
                     _t = pc()
                 for r in ROLES:
                     sm = smooth.setdefault(r, Smoother(alpha))
                     sm.alpha = alpha
                     c = sm.step(bolge[r])
-                    renk[r] = c if c is not None else m.hex_to_rgb(target)  # renk yoksa tema rengi
+                    ham[r] = c
+                    # yumusatmadan sonra, calibrate'ten once: ton korunur, LED'ler sonmez
+                    renk[r] = ekran_renk(c, vivid) if c is not None else m.hex_to_rgb(target)  # renk yoksa tema rengi
                 if tz.on:
                     tz.ekle("yumusat", (pc() - _t) * 1000)
-                    tz.kaydet(hedef=renk)
+                    tz.kaydet(hedef=renk, ham=ham)
                 tipler = {d.name: getattr(getattr(d, "type", None), "name", None) for d in client.devices}
                 out_fn = self._ekran_out_fn(renk, tipler, yerlesim)
                 roller = {r: m.rgb_to_hex(renk[r]) for r in ROLES}
@@ -901,7 +903,7 @@ class MainWindow(FluentWindow):
                 self.m.log_error("{}: {}".format(getattr(fn, "__name__", "islem"), repr(e)))
                 msg = "{}: {}".format(self.T("Hata"), e)
                 self.bridge.call.emit(lambda: self.toast(msg, error=True))
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, name="arayuz-is", daemon=True).start()
 
     def save(self):
         with self.engine.lock:
@@ -1125,7 +1127,7 @@ class MainWindow(FluentWindow):
                     msgs.append(self.T(title) + " ⚠")
             txt = self.T("Işıklar") + ((", " + ", ".join(msgs)) if msgs else "")
             self.bridge.call.emit(lambda: self.toast(txt, title=m.T(m.tr_ad(name))))
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, name="arayuz-is", daemon=True).start()
 
     def pick_color(self):
         dlg = ColorDialog(QColor(self.settings["hedef"]), self.T("Renk seç"), self)
@@ -1449,7 +1451,7 @@ class MainWindow(FluentWindow):
                 else:
                     br_lbl.setText(T("desteklenmiyor"))
             self.bridge.call.emit(done)
-        threading.Thread(target=load_br, daemon=True).start()
+        threading.Thread(target=load_br, name="parlaklik-oku", daemon=True).start()
 
         g = pg.section(T("Araçlar"))
         eb = PushButton(T("Yeniden başlat"))
@@ -1598,7 +1600,7 @@ class MainWindow(FluentWindow):
             def job():
                 time.sleep(32)  # eski yardimci 30 sn icinde kapanir
                 m.start_resident()
-            threading.Thread(target=lambda: m._quiet(job), daemon=True).start()
+            threading.Thread(target=lambda: m._quiet(job), name="kisayol-kayit", daemon=True).start()
             self.toast("Kısayol ayarı yarım dakika içinde geçerli olur.")
         g.addSettingCard(card_with(FIF.APPLICATION, T("Arka planda çalış"),
                                    T("Hafif yardımcı: kısayollar, erteleme, pil durumu ve kaçırılan geçişler. Penceresi yoktur."),
@@ -1635,7 +1637,7 @@ class MainWindow(FluentWindow):
         self.km_card = None
         if sys.platform == "win32":
             threading.Thread(target=lambda: (lambda r: self.bridge.call.emit(lambda: self.km_show(r)))(
-                m.km_status()), daemon=True).start()
+                m.km_status()), name="km-durum", daemon=True).start()
         return pg
 
     def mode_card(self, mode, title, icon):
@@ -1822,7 +1824,7 @@ class MainWindow(FluentWindow):
             txt = T("Şu an birlikte çalışılıyor: {}").format(", ".join(names)) if names else \
                 T("Synapse, G HUB, Armoury Crate ve SteelSeries GG silinmeden, onların kanalından renk gönderilir")
             self.bridge.call.emit(lambda: self.coop_card.setContent(txt))
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, name="arayuz-is", daemon=True).start()
 
     def empty_devices(self):
         T, m = self.T, self.m
@@ -2066,7 +2068,7 @@ class MainWindow(FluentWindow):
                     import webbrowser
                     webbrowser.open(res[1])
             self.bridge.call.emit(ask)
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, name="arayuz-is", daemon=True).start()
 
     def check_conflicts(self):
         """Isiklarla kavga eden uretici programlari calisiyorsa kalici bir uyari goster."""
@@ -2074,7 +2076,7 @@ class MainWindow(FluentWindow):
             names = self.m.find_conflicts(self.settings)
             if names:
                 self.bridge.call.emit(lambda: self.show_conflicts(names))
-        threading.Thread(target=work, daemon=True).start()
+        threading.Thread(target=work, name="arayuz-is", daemon=True).start()
 
     def show_conflicts(self, names):
         T = self.T

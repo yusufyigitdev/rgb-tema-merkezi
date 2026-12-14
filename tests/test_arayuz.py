@@ -399,3 +399,23 @@ def test_cihaz_sekmesi_gercek_sinyalle_paneli_degistirir(win):
     w.dev_seg.items[keys[0]].itemClicked.emit(False)
     pump(qapp, 100)
     assert w.dev_stack.currentIndex() == 0
+
+
+def test_ekran_modu_koyu_rengi_ekran_renk_ile_yollar(win, monkeypatch):
+    # gercek donanim teshisi: koyu turuncu ekran LED'de sonuk kirmiziya donuyordu
+    import ekran_yakalama
+    from isik_motoru import ekran_renk
+    w, calls, qapp = win
+
+    class Koyu(SahteYakalayici):
+        def __init__(self, width=64, height=36):
+            super().__init__(width, height)
+            self.kare[...] = (0x70, 0x2a, 0x00)
+    monkeypatch.setattr(ekran_yakalama, "Capturer", Koyu)
+    monkeypatch.setattr(w.m, "calibrate", lambda rgb, cal: tuple(rgb))
+    w.set_mode("ekran")
+    pump(qapp, 600)
+    vivid = float(w.settings.get("ekran_canlilik", 0.6))
+    beklenen = ekran_renk((0x70, 0x2a, 0x00), vivid)
+    assert w.outs[-1]["MSI B550M PRO-VDH (MS-7C95)"] == beklenen
+    assert max(beklenen) >= 0.45 * 255

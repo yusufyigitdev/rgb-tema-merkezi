@@ -15,25 +15,40 @@ DXCAM_YENIDEN_ARALIGI = 30.0   # sn: dxcam dusunce bu aralikla tekrar denenir
 DXCAM_HATA_SINIRI = 3          # bu kadar hatadan sonra mss'e gec
 
 
-def _bolen(blok):
-    """Blok icinde ornekleme adimi: blok'u tam bolen, ~8 ornek birakan en buyuk adim."""
-    for d in range(max(1, blok // 8), 0, -1):
-        if blok % d == 0:
-            return d
-    return 1
+ORNEK = 4                      # hedef hucre basina her eksende ornek sayisi (4x4 = 16 piksel)
+_dizin_onbellek = {}
+
+
+def _dizinler(boy, n, ornek):
+    """boy pikselli ekseni n hucreye bol; her hucreden esit aralikli `ornek` piksel dizini."""
+    anahtar = (boy, n, ornek)
+    d = _dizin_onbellek.get(anahtar)
+    if d is None:
+        blok = boy // n
+        k = max(1, min(ornek, blok))
+        ofs = ((np.arange(k) + 0.5) * blok / k).astype(np.intp)    # hucre icinde ortalanmis
+        d = (np.arange(n)[:, None] * blok + ofs[None, :]).ravel()
+        if len(_dizin_onbellek) > 16:
+            _dizin_onbellek.clear()
+        _dizin_onbellek[anahtar] = d = (d, k)
+    return d
 
 
 def kucult(kare, w, h):
-    """(H,W,3) uint8 kareyi (h,w,3)'e blok ortalamasiyla kucultur."""
+    """(H,W,3) uint8 kareyi (h,w,3)'e kucultur: once seyrek ornekleme (hucre basina 4x4 piksel),
+    sonra blok ortalamasi. 1440p'de tum pikselleri gezmek ~4 ms suruyordu; boylece <1 ms."""
     kh, kw = kare.shape[0], kare.shape[1]
     if kh < h or kw < w:
         return None
-    bh, bw = kh // h, kw // w
-    kare = kare[:bh * h, :bw * w, :3]          # hedefin kati olacak sekilde kirp
-    sh, sw = _bolen(bh), _bolen(bw)
-    kare = kare[::sh, ::sw]                    # blok icinden seyrek ornekle (hiz)
-    ort = kare.reshape(h, bh // sh, w, bw // sw, 3).mean(axis=(1, 3))
-    return ort.astype(np.uint8)
+    sat, ky = _dizinler(kh, h, ORNEK)
+    sut, kx = _dizinler(kw, w, ORNEK)
+    # take: once satirlar sonra sutunlar (adimli / ters kanalli gorunumlerde de calisir, hizli)
+    ornek = kare.take(sat, axis=0).take(sut, axis=1)[..., :3]
+    # iki adimli toplam (uint16 yeter: en fazla 16 * 255)
+    top = ornek.reshape(h, ky, w * kx * 3).sum(axis=1, dtype=np.uint16)
+    top = top.reshape(h, w, kx, 3).sum(axis=2, dtype=np.uint16)
+    n = ky * kx
+    return ((top + n // 2) // n).astype(np.uint8)
 
 
 class _DxcamArka:

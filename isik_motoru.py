@@ -1,6 +1,7 @@
 """Ortak isik hesaplari: nefes, renk dongusu, ekran analizi, yumusatma.
 Sadece numpy ve standart kutuphane; Qt ya da OpenRGB icermez. numpy yalniz ekran analizinde
 yuklenir: paketlenemese bile arayuz ve diger efektler calisir."""
+import colorsys
 import math
 
 ROLES = ("genel", "alt", "sag_alt")
@@ -63,7 +64,8 @@ def _region_color(reg, vivid, floor):
 
 
 def analyze_screen(img, vivid, floor=0.06):
-    """img HxWx3 uint8 RGB -> rol basina (r, g, b) ya da None (siyah kare)."""
+    """img HxWx3 uint8 RGB -> rol basina (r, g, b) ya da None (siyah kare).
+    Ekran modu motorlari vivid=0 verir: doygunluk ve parlaklik ekran_renk() ile ayarlanir."""
     if img.max() < 4:  # tum kare siyah: DRM / bos kare, arayan son rengi korusun
         return {k: None for k in ROLES}
     h, w = img.shape[:2]
@@ -73,6 +75,37 @@ def analyze_screen(img, vivid, floor=0.06):
         "sag_alt": img[h // 2:, w // 2:],
     }
     return {k: _region_color(v, vivid, floor) for k, v in regions.items()}
+
+
+EKRAN_GRI_DOYGUNLUK = 0.12             # bunun altindaki renkler gri sayilir: yumusak beyaz
+EKRAN_TABAN = 0.45                     # karanlik sahnede bile LED'ler acikca yansin
+EKRAN_TAM = 0.6                        # bu parlaklik ve ustu tam parlaklik
+EKRAN_KOYU = 0.25                      # doygunluk hesabinda en kucuk payda (koyu gurultu)
+_YUMUSAK_BEYAZ = (1.0, 0.96, 0.9)
+
+
+def ekran_renk(rgb, canlilik):
+    """Ekran modu: yumusatilmis ekran rengini LED'e uygun hale getirir (calibrate'ten once).
+
+    calibrate() sRGB'yi dogrusal isiga cevirir; bu sabit tema rengi icin dogru ama koyu/orta tonlu
+    video renklerini neredeyse sonuk yapar ve dusuk kanallar kaybolunca ton kayar (turuncu ->
+    kirmizi). Burada ton korunur, doygunluk canliliga gore artar, parlaklik (HSV value)
+    0.45 + 0.55*min(1, v/0.6) olur. Neredeyse gri renkler (doygunluk < 0.12) o parlaklikta
+    yumusak beyaz olur.
+    Doygunluk artirma yalniz burada yapilir (analyze_screen'e canlilik 0 verilir)."""
+    r, g, b = (max(0.0, min(255.0, float(v))) / 255.0 for v in rgb[:3])
+    h, s, v = colorsys.rgb_to_hsv(r, g, b)
+    # cok koyu renklerde HSV doygunlugu gurultulu (#100c0e -> 0.25): koyu tonda kroma en az
+    # 0.25'lik parlakliga bolunur; parlak renklerde (v >= 0.25) bu tam HSV doygunlugudur
+    s = (max(r, g, b) - min(r, g, b)) / max(v, EKRAN_KOYU)
+    deger = EKRAN_TABAN + (1.0 - EKRAN_TABAN) * min(1.0, v / EKRAN_TAM)
+    if s < EKRAN_GRI_DOYGUNLUK:
+        out = tuple(deger * k for k in _YUMUSAK_BEYAZ)
+    else:
+        canlilik = max(0.0, min(1.0, float(canlilik)))
+        s = min(1.0, s * (1.0 + 1.5 * canlilik))
+        out = colorsys.hsv_to_rgb(h, s, deger)
+    return tuple(int(round(max(0.0, min(1.0, c)) * 255)) for c in out)
 
 
 class Smoother:

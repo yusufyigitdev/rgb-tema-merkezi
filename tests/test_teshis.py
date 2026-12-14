@@ -88,3 +88,64 @@ def test_thread_binding(tmp_path):
     tz.on = True
     assert teshis.aktif() is tz
     teshis.bagla(None)
+
+
+def test_windows_is_parcacigi_ve_surec_cpu(tmp_path):
+    import threading
+    t = [0.0]
+    cpu = [0.0]
+    ben = threading.current_thread()
+    isler = {"v": {ben.native_id: 1.0, 999001: 0.0, 999002: 5.0, 999003: 0.1, 999004: 0.2, 999005: 0.0}}
+    surec = {"v": 10.0}
+    tz = teshis.Teshis("pencere", "9.9", str(tmp_path), clock=lambda: t[0], cpu_clock=lambda: cpu[0],
+                       is_cpu=lambda: dict(isler["v"]), surec_cpu=lambda: surec["v"])
+    (tmp_path / "teshis.on").write_text("")
+    tz.tick("ekran")
+    assert tz.on and tz.is0 is not None and tz.surec0 == 10.0
+    isler["v"] = {ben.native_id: 3.5, 999001: 4.0, 999002: 5.0, 999003: 0.6, 999004: 0.3, 999005: 0.05,
+                  999006: 0.25}
+    surec["v"] = 20.0
+    t[0] = 5.0
+    tz.tick("ekran")
+    s = (tmp_path / "teshis.log").read_text(encoding="utf-8")
+    assert "cpu_win tek_cekirdek=200.0%" in s
+    satirlar = [x for x in s.splitlines() if x.startswith('  is "')]
+    assert len(satirlar) == 5
+    assert satirlar[0] == '  is "(yerel)" tid=999001 cpu=80.0%'
+    assert satirlar[1] == '  is "%s" tid=%d cpu=50.0%%' % (ben.name, ben.native_id)
+    assert not any("tid=999002" in x or "tid=999005" in x for x in satirlar)  # ilk 5'te degil
+    assert "is_cpu toplam=7 python=50.0%" in s
+    assert "ms.gui=-" in s
+    # yeni donemin tabani son olcum: ikinci olcum yapilmadan kullanilir
+    assert tz.surec0 == 20.0 and tz.is0[999001] == 4.0
+
+
+def test_windows_disi_cpu_satirlari_yok(tmp_path):
+    import sys
+    if sys.platform == "win32":
+        return
+    assert teshis.win_surec_cpu() is None and teshis.win_is_parcacigi_cpu() is None
+    t = [0.0]
+    tz, cpu = _mk(tmp_path, t)
+    (tmp_path / "teshis.on").write_text("")
+    tz.tick("ekran")
+    tz.kaydet(ham={"genel": (1, 2, 3)})
+    t[0] = 5.0
+    tz.tick("ekran")
+    s = (tmp_path / "teshis.log").read_text(encoding="utf-8")
+    assert "cpu_win" not in s and "is_cpu" not in s and 'is "' not in s
+    assert "ham genel=#010203 alt=- sag_alt=-" in s
+
+
+def test_cpu_olcum_hatasi_bloku_bozmaz(tmp_path):
+    t = [0.0]
+
+    def bozuk():
+        raise OSError("x")
+    tz = teshis.Teshis("pencere", "9.9", str(tmp_path), clock=lambda: t[0], cpu_clock=lambda: 0.0,
+                       is_cpu=bozuk, surec_cpu=bozuk)
+    (tmp_path / "teshis.on").write_text("")
+    tz.tick("ekran")
+    t[0] = 5.0
+    tz.tick("ekran")
+    assert "rol=pencere" in (tmp_path / "teshis.log").read_text(encoding="utf-8")

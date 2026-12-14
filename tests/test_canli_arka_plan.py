@@ -368,3 +368,96 @@ def test_acilista_canli_modda_sabit_renk_yazilmaz(app, monkeypatch):
         if efekt == "ekran":
             name, out, err = kayit[-1][0]
             assert name == "MSI B550M" and err is None and len(out) == 3
+
+
+class KoyuCap(Cap):
+    def grab(self):
+        img = np.zeros((36, 64, 3), np.uint8)
+        img[...] = (0x70, 0x2a, 0x00)
+        return img
+
+
+def test_arka_plan_ekran_renk_kalibrasyondan_once(app, monkeypatch):
+    from isik_motoru import ekran_renk
+    monkeypatch.setattr(app, "calibrate", lambda rgb, cal: tuple(rgb))
+    s = app.load_settings()
+    s["efekt"] = "ekran"
+    app.save_settings(s)
+    vivid = float(s.get("ekran_canlilik", 0.6))
+    monkeypatch.setattr(app, "gui_running", lambda: False)
+    devs = [Dev("MSI B550M")]
+    stop = threading.Event()
+    t = threading.Thread(target=app.live_loop, args=(stop,),
+                         kwargs={"fps": 30, "connect_fn": lambda retries=1, wait=2.0: Client(devs),
+                                 "capturer_cls": KoyuCap}, daemon=True)
+    t.start()
+    bitis = time.time() + 5
+    while time.time() < bitis and not devs[0].got:
+        time.sleep(0.02)
+    stop.set()
+    t.join(3)
+    beklenen = ekran_renk((0x70, 0x2a, 0x00), vivid)
+    sc = app.master_scale(app.load_settings())
+    assert devs[0].got and devs[0].got[-1] == tuple(int(round(v * sc)) for v in beklenen)
+
+
+# -- pencere varligi: Windows'ta adli mutex (aninda), digerlerinde kisa TCP yoklamasi --
+class SahteK32:
+    def __init__(self):
+        self.mutexler, self.acik = set(), []
+
+    def CreateMutexW(self, attr, owner, ad):
+        self.mutexler.add(ad)
+        return 1000 + len(self.mutexler)
+
+    def OpenMutexW(self, erisim, miras, ad):
+        assert erisim == 0x00100000  # SYNCHRONIZE
+        if ad in self.mutexler:
+            self.acik.append(ad)
+            return 77
+        return 0
+
+    def CloseHandle(self, h):
+        assert h == 77
+        self.acik.pop()
+
+
+def test_gui_running_windowsta_mutex(app, monkeypatch):
+    k = SahteK32()
+    monkeypatch.setattr(app, "_kernel32", lambda: k)
+    monkeypatch.setattr(app, "_gui_mutex", [])
+    t0 = time.perf_counter()
+    assert app.gui_running() is False
+    assert time.perf_counter() - t0 < 0.05  # bekleme yok
+    app.mark_gui_running()
+    app.mark_gui_running()  # ikinci cagri yeni tutamac acmaz
+    assert app._gui_mutex == [1001] and app.GUI_MUTEX in k.mutexler
+    assert app.gui_running() is True
+    assert not k.acik  # yoklama tutamaci kapatildi
+
+
+def test_gui_running_windows_disi_kisa_tcp(app, monkeypatch):
+    import socket
+    monkeypatch.setattr(app, "_kernel32", lambda: None)
+    zaman = []
+    gercek = socket.create_connection
+
+    def baglan(adres, timeout=None):
+        zaman.append(timeout)
+        raise OSError("kapali")
+    monkeypatch.setattr(socket, "create_connection", baglan)
+    assert app.gui_running() is False and zaman == [0.05]
+    monkeypatch.setattr(socket, "create_connection", gercek)
+    app.mark_gui_running()  # Windows disinda sessizce hicbir sey yapmaz
+    assert app._kernel32() is None
+
+
+def test_arka_plan_gui_suresi_teshise_yazilir(app, monkeypatch):
+    import os
+    open(os.path.join(app.DATA_DIR, "teshis.on"), "w").close()
+    import teshis
+    monkeypatch.setattr(teshis, "ARALIK", 0.3)
+    devs = calistir(app, monkeypatch, "nefes", False, sure=1.2)
+    assert devs
+    s = open(os.path.join(app.DATA_DIR, "teshis.log"), encoding="utf-8").read()
+    assert "rol=arkaplan" in s and "ms.gui=" in s and "ms.gui=-" not in s.split("rol=arkaplan")[-1]

@@ -202,3 +202,26 @@ def test_mss_yeni_sinif_adi(monkeypatch):
     monkeypatch.setitem(sys.modules, "mss", eski)
     Capturer._open_mss(Capturer.__new__(Capturer))
     assert cagri == ["MSS", "mss"]
+
+
+def test_kucult_yumusak_goruntu_ortalamasi_dogru():
+    from ekran_yakalama import kucult
+    for H, W in ((1440, 2560), (1080, 1920), (1081, 1923), (720, 1280)):
+        y, x = np.mgrid[0:H, 0:W]
+        img = np.stack([x * 255 / W, y * 255 / H, (x + y) * 127 / (W + H) + 60], axis=-1).astype(np.uint8)
+        out = kucult(img, 64, 36)
+        assert out.shape == (36, 64, 3) and out.dtype == np.uint8
+        bh, bw = H // 36, W // 64
+        tam = img[:bh * 36, :bw * 64].reshape(36, bh, 64, bw, 3).mean(axis=(1, 3))
+        assert np.abs(out.astype(float) - tam).max() <= 3
+        assert np.abs(out.mean(axis=(0, 1)) - tam.mean(axis=(0, 1))).max() <= 3
+
+
+def test_kucult_bgra_ters_gorunum_ve_kucuk_kare():
+    from ekran_yakalama import kucult
+    img = np.zeros((1440, 2560, 4), np.uint8)
+    img[..., 0], img[..., 1], img[..., 2] = 10, 20, 200   # BGRA
+    out = kucult(img[..., 2::-1], 64, 36)                  # mss yolu: ters kanal gorunumu
+    assert tuple(out[5, 5]) == (200, 20, 10)
+    assert tuple(kucult(np.full((36, 64, 3), 7, np.uint8), 64, 36)[0, 0]) == (7, 7, 7)
+    assert kucult(np.zeros((30, 64, 3), np.uint8), 64, 36) is None
