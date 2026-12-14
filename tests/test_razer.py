@@ -43,6 +43,7 @@ def chroma(app, monkeypatch):
     srv, calls = fake_server(h)
     monkeypatch.setattr(app, "CHROMA_PORT", srv.server_port)
     monkeypatch.setattr(app.RazerBridge, "settle", 0.1)
+    monkeypatch.setattr(app, "running_exes", lambda: {"razerappengine.exe"})  # Synapse acik
     monkeypatch.setenv("RGB_CHROMA_TEST", "1")
     app.reset_vendor_cache()
     yield calls
@@ -311,3 +312,42 @@ def test_dinamik_aydinlatma_temaya_baglanir(app, monkeypatch):
     app.set_dynamic_lighting_follow(True)
     assert reg == {"UseSystemAccentColor": 1, "AmbientLightingEnabled": 1}
     assert app.dynamic_lighting_follows_theme()
+
+
+def test_synapse_kapaliyken_kanal_acik_olsa_da_openrgb_kullanilir(app, chroma, monkeypatch):
+    """Chroma servisi Synapse kapaliyken de oturum kabul ediyor; klavye o zaman gokkusagina dusuyordu."""
+    monkeypatch.setattr(app, "running_exes", lambda: {"rzsdkserver.exe", "rzappengine.exe"})
+    app.reset_vendor_cache()
+    assert not app.RazerBridge.available()
+    monkeypatch.setattr(app, "running_exes", lambda: {"razerappengine.exe"})
+    app.reset_vendor_cache()
+    assert app.RazerBridge.available()
+
+
+def test_uretici_kapaninca_cihaz_yeniden_hazirlanir(app, monkeypatch):
+    class Mode:
+        name = "Direct"
+
+    class D(Dev):
+        def __init__(self, name):
+            super().__init__(name)
+            self.modes = [Mode()]
+            self.mode_set = 0
+
+        def set_mode(self, m):
+            self.mode_set += 1
+    on = {"v": True}
+    monkeypatch.setattr(app.RazerBridge, "available", classmethod(lambda c: on["v"]))
+    for cls in app.VENDORS[1:]:
+        monkeypatch.setattr(cls, "available", classmethod(lambda c: False))
+    app.reset_vendor_cache()
+    monkeypatch.setitem(app.BRIDGES, "razer", FakeBridge())
+    kb = D("Razer BlackWidow V4 X")
+    assert app.prepare_device(kb) is None and kb.mode_set == 0
+
+    class Cl:
+        devices = [kb]
+    on["v"] = False  # Synapse kapandi
+    app.reset_vendor_cache()
+    app.apply_all(Cl, {"hedef": "#A8E6FF", "cihazlar": {}})
+    assert kb.mode_set == 1 and kb.got

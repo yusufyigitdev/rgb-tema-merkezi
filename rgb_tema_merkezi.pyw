@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.8.0"
+VERSION = "1.8.1"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -1268,7 +1268,9 @@ def connect(retries=1, wait=2.0):
 def prepare_device(dev):
     """Cihazi tek renk verilebilecek moda al (Direct > Static > Custom)."""
     if vendor_owner(getattr(dev, "name", ""), active_vendors()) is not None:
+        _vendor_skipped.add(getattr(dev, "name", ""))
         return None  # ureticinin programi yonetiyor: moduna dokunma
+    _vendor_skipped.discard(getattr(dev, "name", ""))
     names = [m.name.lower() for m in dev.modes]
     for wanted in ("direct", "static", "custom"):
         if wanted in names:
@@ -1290,7 +1292,7 @@ CHROMA_CONFLICT = "Razer Synapse / Chroma"
 # (ad, calisan dosyalar, birlikte calisabildigimiz koprunun anahtari ya da None)
 CONFLICTS = (
     ("MSI Center (Mystic Light)", ("ledkeeper2.exe", "mystic_light_service.exe", "lightkeeperservice.exe"), None),
-    (CHROMA_CONFLICT, ("razerappengine.exe", "rzchromasdkservice.exe", "razer synapse 3.exe"), "razer"),
+    (CHROMA_CONFLICT, ("razerappengine.exe", "razer synapse 3.exe", "razer synapse.exe"), "razer"),
     ("ASUS Armoury Crate", ("armourycrate.service.exe", "lightingservice.exe", "armourycrate.usersessionhelper.exe"), "asus"),
     ("Corsair iCUE", ("icue.exe", "corsair.service.exe"), None),
     ("Logitech G HUB", ("lghub_agent.exe", "lghub.exe"), "logitech"),
@@ -1495,6 +1497,7 @@ CHROMA_APP = {
     "category": "application",
 }
 BRIDGES = {}  # anahtar -> bu surecteki kopru
+_vendor_skipped = set()  # uretici programi yonettigi icin moduna dokunulmayan cihazlar
 _vendor_cache = {}
 _running_cache = {"t": 0.0, "v": set()}
 
@@ -1686,12 +1689,17 @@ class VendorBridge:
 class RazerBridge(VendorBridge):
     key = "razer"
     title = "Razer Synapse"
-    exes = ("razerappengine.exe", "rzchromasdkservice.exe", "razer synapse 3.exe")
+    # Yalnizca Synapse uygulamasinin kendisi. Chroma servisi (RzSDKServer, RzChromaSDKService)
+    # Synapse kapaliyken de calisiyor ve oturum kabul ediyor, ama rengi isleyecek Synapse
+    # olmadigi icin klavye kendi fabrika efektine (gokkusagi) dusuyordu.
+    exes = ("razerappengine.exe", "razer synapse 3.exe", "razer synapse.exe")
     name_words = ("razer",)
     settle = 2.0  # Synapse yeni oturumu hazirlarken cihazi karartiyor ve o arada gelen rengi yok sayiyor
 
     @classmethod
     def available(cls):
+        if not cls.app_running():
+            return False
         import socket
         try:
             with socket.create_connection(("127.0.0.1", CHROMA_PORT), timeout=0.3):
@@ -2082,7 +2090,8 @@ def apply_all(client, settings, prepare=False, out_fn=None, scale=None, log=True
                 vendor_sent.add(owner.key)
             results.append((dev.name, out, None))
             continue
-        if prepare:
+        if prepare or dev.name in _vendor_skipped:
+            # ureticinin programi kapandi: cihaz artik bizde, rengi alabilecegi moda gecir
             prepare_device(dev)
         try:
             send_device_color(dev, out, cal)
