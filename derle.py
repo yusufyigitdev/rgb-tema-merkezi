@@ -64,6 +64,42 @@ def make_zip(v):
     print("Tasinabilir paket:", out)
 
 
+def find_makeappx():
+    import glob
+    roots = [os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"), os.environ.get("ProgramFiles", r"C:\Program Files")]
+    hits = []
+    for r in roots:
+        hits += glob.glob(os.path.join(r, "Windows Kits", "10", "bin", "*", "x64", "makeappx.exe"))
+    hits.sort()
+    return hits[-1] if hits else shutil.which("makeappx")
+
+
+def make_msix(v):
+    """Microsoft Store icin MSIX paketi (Store imzalar; burada imza gerekmez)."""
+    tool = find_makeappx()
+    if not tool:
+        print("makeappx bulunamadi (Windows SDK); MSIX atlandi.")
+        return
+    src = os.path.join(ROOT, "dist", NAME)
+    lay = os.path.join(ROOT, "build", "msix")
+    shutil.rmtree(lay, ignore_errors=True)
+    shutil.copytree(src, lay)
+    exe = os.path.join(lay, NAME + ".exe")
+    os.replace(exe, os.path.join(lay, "RGBTemaMerkezi.exe"))
+    # acilis gorevi ayni programin baska adli kopyasidir; bu adla calisinca pencere acmadan isiklari uygular
+    shutil.copyfile(os.path.join(lay, "RGBTemaMerkezi.exe"), os.path.join(lay, "RGBTemaBaslangic.exe"))
+    shutil.copytree(os.path.join(ROOT, "store", "Assets"), os.path.join(lay, "Assets"))
+    parts = (v.split(".") + ["0", "0", "0"])[:3]
+    msix_version = ".".join(parts) + ".0"  # Store dort haneli surum ister, son hane 0 olmali
+    with open(os.path.join(ROOT, "store", "AppxManifest.xml"), encoding="utf-8") as f:
+        manifest = f.read().replace("{SURUM}", msix_version)
+    with open(os.path.join(lay, "AppxManifest.xml"), "w", encoding="utf-8") as f:
+        f.write(manifest)
+    out = os.path.join(ROOT, "dist", "RGB-Tema-Merkezi-{}-magaza.msix".format(v))
+    subprocess.check_call([tool, "pack", "/o", "/d", lay, "/p", out])
+    print("Store paketi:", out)
+
+
 def find_iscc():
     cands = [shutil.which("iscc"), shutil.which("ISCC")]
     for pf in (os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles"),
@@ -89,4 +125,5 @@ if __name__ == "__main__":
     make_zip(v)
     if os.name == "nt":
         make_installer(v)
+        make_msix(v)
     print("Bitti. Surum", v)

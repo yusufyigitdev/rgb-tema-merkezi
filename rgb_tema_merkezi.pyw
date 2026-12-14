@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -233,9 +233,18 @@ def set_windows_accent(accent_hex, dark=True, taskbar=True, titlebars=True):
 
 def set_wallpaper(path):
     import ctypes
+    import shutil
     if not os.path.exists(path):
         raise FileNotFoundError(path)
     backup_windows()
+    # programla gelen duvar kagitlarini kullanici klasorune kopyala (Store paketinin klasoru korumali)
+    if os.path.abspath(path).startswith(os.path.abspath(BASE_DIR)):
+        dst_dir = os.path.join(DATA_DIR, "duvar_kagitlari")
+        os.makedirs(dst_dir, exist_ok=True)
+        dst = os.path.join(dst_dir, os.path.basename(path))
+        if not os.path.exists(dst) or os.path.getsize(dst) != os.path.getsize(path):
+            shutil.copyfile(path, dst)
+        path = dst
     import winreg
     style = next((w for w in WALL_STYLES if w[0] == CUR_STYLE["v"]), WALL_STYLES[0])
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Desktop") as k:
@@ -491,9 +500,28 @@ def _pythonw():
     return pyw
 
 
+def is_packaged():
+    """Microsoft Store (MSIX) paketi icinden mi calisiyoruz?"""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        n = ctypes.c_uint32(0)
+        rc = ctypes.windll.kernel32.GetCurrentPackageFullName(ctypes.byref(n), None)
+        return rc != 15700  # APPMODEL_ERROR_NO_PACKAGE
+    except Exception:
+        return False
+
+
+PACKAGED = is_packaged()
+STORE_ALIAS = "rgbtemamerkezi.exe"
+
+
 def launch_cmd(*args):
     """Programi yeniden baslatan komut satiri (exe ya da pythonw + betik)."""
-    if FROZEN:
+    if PACKAGED:  # Store paketindeki exe dogrudan yoldan acilamaz; uygulama takma adi kullanilir
+        parts = [os.path.join(os.environ.get("LOCALAPPDATA", ""), "Microsoft", "WindowsApps", STORE_ALIAS)]
+    elif FROZEN:
         parts = [sys.executable]
     else:
         parts = [_pythonw(), os.path.abspath(__file__)]
@@ -993,6 +1021,13 @@ def _old_startup_files():
 
 
 def set_startup(enabled):
+    if PACKAGED:  # Store surumunde acilis Windows'un "Baslangic uygulamalari" listesinden yonetilir
+        os.startfile("ms-settings:startupapps")
+        return
+    return _set_startup_registry(enabled)
+
+
+def _set_startup_registry(enabled):
     """Windows acilisinda isiklari uygula. Kayit Defteri'ndeki Run anahtarina yazilir:
     eski .bat yonteminin aksine acilista siyah komut penceresi (CMD) acilmaz."""
     import winreg
@@ -1010,6 +1045,8 @@ def set_startup(enabled):
 
 
 def startup_enabled():
+    if PACKAGED:
+        return True
     if any(os.path.exists(p) for p in _old_startup_files()):
         return True
     return _reg_get(RUN_KEY, APP_NAME) is not None
@@ -1264,6 +1301,8 @@ EN = {
     "Bağlantı koptu, yeniden bağlanıyor…": "Connection lost, reconnecting…",
     "Dil değişikliği için program yeniden başlıyor…": "Restarting the app to change the language…",
     "ortada": "centered", "solda": "left",
+    "Bilgisayar açılınca ışıklar ve parlaklık otomatik uygulanır.": "Lights and brightness are applied automatically when Windows starts.",
+    "Windows başlangıç ayarlarını aç": "Open Windows startup settings",
 }
 EN_PATTERNS = [
     (r"Aktif tema: (.+)", "Active theme: {0}"), (r"Özel renk (.+)", "Custom color {0}"),
@@ -2830,10 +2869,16 @@ def run_gui():
             set_status("Açılışta ışıkları uygulama: " + ("açık" if startup_var.get() else "kapalı"))
         except Exception as e:
             set_status("Hata: {}".format(e), error=True)
-    toggle_row(b, "Bilgisayar açılınca ışıkları ve parlaklığı uygula", startup_var, toggle_startup,
-               "pencere açılmadan, arka planda")
-    r = row(b, 10)
-    Pill(r, "Masaüstüne kısayol oluştur", lambda: run_bg(make_shortcut, "Masaüstüne kısayol oluşturuldu.")).pack(side="left")
+    if PACKAGED:
+        r = row(b, 0)
+        lbl(r, "Bilgisayar açılınca ışıklar ve parlaklık otomatik uygulanır.").pack(side="left")
+        r = row(b, 10)
+        Pill(r, "Windows başlangıç ayarlarını aç", lambda: os.startfile("ms-settings:startupapps")).pack(side="left")
+    else:
+        toggle_row(b, "Bilgisayar açılınca ışıkları ve parlaklığı uygula", startup_var, toggle_startup,
+                   "pencere açılmadan, arka planda")
+        r = row(b, 10)
+        Pill(r, "Masaüstüne kısayol oluştur", lambda: run_bg(make_shortcut, "Masaüstüne kısayol oluşturuldu.")).pack(side="left")
     lbl(r, "Ayarların burada saklanır: " + DATA_DIR, muted=True).pack(side="left", padx=px(12))
 
     km_card, b = card(p, "Kişiselleştirme Merkezi",
@@ -3075,7 +3120,7 @@ def run_gui():
     if sys.platform == "win32":
         def refresh_registrations():
             # program tasindiysa ya da exe'ye gecildiyse acilis kaydi ve zamanlanmis gorevler yeni yolu gostersin
-            if startup_enabled():
+            if startup_enabled() and not PACKAGED:
                 set_startup(True)
             if settings.get("oto_tema"):
                 la, da = (sun_times(settings=settings) if settings.get("oto_gunes", True)
@@ -3234,6 +3279,8 @@ if __name__ == "__main__":
         sys.exit(1)
     if sys.platform == "win32":
         migrate_old_versions()
+    if os.path.basename(sys.executable).lower().startswith("rgbtemabaslangic"):
+        sys.argv.append("--uygula")  # Store paketinin acilis gorevi bu adla calisir
     if "--kaldir" in sys.argv:  # kaldirici calistirir: acilis kaydini ve zamanlanmis gorevleri temizle
         for fn in (lambda: set_startup(False), lambda: set_auto_theme(False)):
             try:
