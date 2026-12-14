@@ -305,7 +305,7 @@ class LightEngine:
         dark_bg = "#202020"
         cap = None  # ekran yakalayici: yalniz ekran modunda, bu is parcaciginda yasar
         smooth = {}
-        cap_retry = 0.0
+        cap_dead = False
         while True:
             with self.lock:
                 stop = self.state["stop"]
@@ -333,6 +333,8 @@ class LightEngine:
                 except Exception:
                     pass
                 cap = None
+            if mode != "ekran":
+                cap_dead = False
             if client is None:
                 try:
                     client = m.connect(retries=1)
@@ -403,24 +405,22 @@ class LightEngine:
                 out_fn = None
                 preview = mix(dark_bg, target, f)
             elif mode == "ekran":
-                if cap is None and now >= cap_retry:
+                if cap is None and not cap_dead:
                     try:
-                        cap = ekran_yakalama.Capturer(64, 36)
+                        cap = ekran_yakalama.Capturer(64, 36)  # kendi icinde yeniden dener/yedege duser
                     except Exception as e:
                         m.log_error("ekran yakalama: " + repr(e))
-                        cap = None
-                    if cap is None or getattr(cap, "backend", "yok") == "yok":
-                        cap_retry = now + 5.0  # yakalama yok: 5 sn'de bir yeniden dene
+                        cap_dead = True  # bu modda bir daha denenmez
                     smooth = {}
-                    with self.lock:
-                        self.state["ekran_backend"] = getattr(cap, "backend", "yok")
-                hedef = {r: None for r in ROLES}
+                with self.lock:  # Capturer kendini toparlar: her karede guncel
+                    self.state["ekran_backend"] = getattr(cap, "backend", "yok")
+                bolge = {r: None for r in ROLES}
                 try:
                     kare = cap.grab() if cap is not None else None
                     if kare is not None:
                         with self.lock:
                             vivid = float(self.settings.get("ekran_canlilik", 0.6))
-                        hedef = analyze_screen(kare, vivid)
+                        bolge = analyze_screen(kare, vivid)
                 except Exception as e:
                     m.log_error("ekran analizi: " + repr(e))
                 with self.lock:
@@ -431,10 +431,9 @@ class LightEngine:
                 for r in ROLES:
                     sm = smooth.setdefault(r, Smoother(alpha))
                     sm.alpha = alpha
-                    c = sm.step(hedef[r])
+                    c = sm.step(bolge[r])
                     renk[r] = c if c is not None else m.hex_to_rgb(target)  # renk yoksa tema rengi
                 tipler = {d.name: getattr(getattr(d, "type", None), "name", None) for d in client.devices}
-
                 out_fn = self._ekran_out_fn(renk, tipler, yerlesim)
                 roller = {r: m.rgb_to_hex(renk[r]) for r in ROLES}
                 preview = roller["genel"]

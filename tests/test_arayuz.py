@@ -43,8 +43,8 @@ def win(app):
     outs = []
 
     def fake_apply_all(client, snap, out_fn=None, scale=None, log=True, live=False):
-        if out_fn:  # out_fn sonuclarini kaydet: ekran modu testleri okur
-            outs.append({d.name: out_fn(d.name, None) for d in DEVS})
+        # out_fn sonuclarini ve live bayragini kaydet: ekran modu testleri okur
+        outs.append({"live": live, **({d.name: out_fn(d.name, None) for d in DEVS} if out_fn else {})})
         return [(d.name, (10, 20, 30), None) for d in DEVS]
     app.apply_all = fake_apply_all
     app.get_brightness = lambda: 40
@@ -171,3 +171,56 @@ def test_diger_modlarda_onizleme_rolleri_ayni_renk(win):
     pump(qapp, 300)
     rol = w.engine.get("preview_roller")
     assert len(set(rol.values())) == 1
+
+
+def _ekran_hazirla(w, monkeypatch):
+    import ekran_yakalama
+    monkeypatch.setattr(ekran_yakalama, "Capturer", SahteYakalayici)
+    monkeypatch.setattr(w.m, "calibrate", lambda rgb, cal: tuple(rgb))
+
+
+def test_live_bayragi_modlara_gore(win, monkeypatch):
+    w, calls, qapp = win
+    _ekran_hazirla(w, monkeypatch)
+    for mod, beklenen in (("ekran", True), ("nefes", True), ("sabit", False)):
+        w.set_mode(mod)
+        pump(qapp, 500)
+        w.outs.clear()
+        pump(qapp, 300)
+        if mod == "sabit":
+            continue
+        assert w.outs and all(o["live"] is beklenen for o in w.outs), mod
+    # sabit: bir kez live=False ile yazildi mi (gecis sonrasi)
+    w.set_mode("ekran")
+    pump(qapp, 400)
+    w.outs.clear()
+    w.set_mode("sabit")
+    pump(qapp, 900)
+    assert w.outs and all(o["live"] is False for o in w.outs)
+
+
+def test_ekrandan_sabite_tema_rengi_doner(win, monkeypatch):
+    w, calls, qapp = win
+    _ekran_hazirla(w, monkeypatch)
+    w.set_mode("ekran")
+    pump(qapp, 400)
+    cap = SahteYakalayici.son
+    w.outs.clear()
+    w.set_mode("sabit")
+    pump(qapp, 1200)
+    assert cap.closed is True
+    assert w.outs and w.outs[-1]["live"] is False
+    assert w.engine.get("preview") == w.settings["hedef"]
+
+
+def test_siyah_kare_son_rengi_korur(win, monkeypatch):
+    w, calls, qapp = win
+    _ekran_hazirla(w, monkeypatch)
+    w.set_mode("ekran")
+    pump(qapp, 500)
+    SahteYakalayici.son.kare[:] = 0  # siyah / DRM kare
+    w.outs.clear()
+    pump(qapp, 400)
+    r, g, b = w.outs[-1]["Razer Blackwidow V4 X"]
+    assert r > 200 and g < 60 and b < 60
+    assert w.engine.get("ekran_backend") == "sahte"
