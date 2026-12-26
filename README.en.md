@@ -32,9 +32,9 @@ One app for the lights, Windows Settings for the accent color, something else fo
 
 ## Install
 
-**Recommended:** [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9P47K8K792B1).
+**Easiest:** [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9P47K8K792B1). The Store version controls lights and monitor brightness; it does **not** change the Windows accent color, wallpaper or dark/light theme (Microsoft's rules).
 
-**Without the Store:**
+**Full version, including the Windows look features:**
 
 1. Download **RGB-Tema-Merkezi-…-kurulum.exe** (installer) or **…-tasinabilir.zip** (portable) from [Releases](../../releases) and run it. That's it.
    - **OpenRGB is included**; the app starts it in the background by itself.

@@ -39,9 +39,9 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 
 ## Kurulum
 
-**Önerilen:** [Microsoft Store'dan indir](https://apps.microsoft.com/detail/9P47K8K792B1).
+**Kolay yol:** [Microsoft Store'dan indir](https://apps.microsoft.com/detail/9P47K8K792B1). Store sürümü ışıkları ve monitör parlaklığını yönetir; Windows vurgu rengini, duvar kâğıdını ve koyu/açık temayı **değiştirmez** (Microsoft kuralları gereği).
 
-**Store kullanmak istemezsen:**
+**Windows görünümü özellikleri de dahil tam sürüm:**
 
 1. [Sürümler](../../releases) sayfasından **RGB-Tema-Merkezi-…-kurulum.exe** dosyasını indirip çalıştır. Hepsi bu.
    - **OpenRGB programla birlikte gelir**, ayrıca indirmen gerekmez; program onu arka planda kendisi başlatır.
