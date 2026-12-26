@@ -50,3 +50,9 @@ def test_gece_modu_windowsun_moduna_uyar(app):
     mode["acik"] = 1
     app.night_follow()
     assert app.load_settings()["gece_modu"] is False and sent == [True, False]
+
+
+def test_magaza_adi_her_dilde_ingilizce():
+    with open(os.path.join(ROOT, "store", "AppxManifest.xml"), encoding="utf-8") as f:
+        x = f.read()
+    assert x.count("RGB Theme Center") == 3 and "RGB Tema Merkezi" not in x

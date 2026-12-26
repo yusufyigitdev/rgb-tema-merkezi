@@ -4,15 +4,15 @@ Store sürümü Windows görünümünü değiştirmez; metinlerde vurgu rengi, d
 
 ## Türkçe
 
-**Ad:** RGB Tema Merkezi
+**Ad:** RGB Theme Center
 
 **Kısa açıklama (≤ 100 karakter):**
 Tek tıkla bütün PC ışıklarını aynı renge getir.
 
 **Açıklama:**
-RGB Tema Merkezi, bilgisayarının bütün ışıklarını tek bir temada birleştirir. Bir temaya tıkla: klavye, mouse, fanlar, ekran kartı ve anakart ışıkları yumuşakça yeni renge geçer.
+RGB Theme Center, bilgisayarının bütün ışıklarını tek bir temada birleştirir. Bir temaya tıkla: klavye, mouse, fanlar, ekran kartı ve anakart ışıkları yumuşakça yeni renge geçer.
 
-Aynı renk kodu her cihazda farklı görünür; klavye pembeye, fanlar turuncuya kaçar. RGB Tema Merkezi'nin renk eşitleme özelliğiyle her cihazı ayrı ayarlarsın, seçtiğin renk her yerde gözle aynı görünür.
+Aynı renk kodu her cihazda farklı görünür; klavye pembeye, fanlar turuncuya kaçar. RGB Theme Center'ın renk eşitleme özelliğiyle her cihazı ayrı ayarlarsın, seçtiğin renk her yerde gözle aynı görünür.
 
 • 12 hazır tema ve kendi temaların
 • Yumuşak geçiş, Nefes ve Renk döngüsü efektleri

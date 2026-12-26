@@ -26,8 +26,8 @@ import subprocess
 import sys
 import time
 
-VERSION = "2.0.2"
-APP_NAME = "RGB Tema Merkezi"
+VERSION = "2.0.3"
+APP_NAME = "RGB Tema Merkezi"  # ic ad: ayar klasoru ve kayit anahtari; degistirme (kullanicinin ayarlari kaybolur)
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
 BASE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable if FROZEN else __file__)))
@@ -1635,7 +1635,7 @@ def install_crash_logging():
 CHROMA_PORT = 54235
 CHROMA_DEVICES = ("keyboard", "mouse", "mousepad", "headset", "keypad", "chromalink")
 CHROMA_APP = {
-    "title": "RGB Tema Merkezi",
+    "title": "RGB Theme Center",
     "description": "Windows temasiyla uyumlu isik rengi",
     "author": {"name": "Yusuf Yigit", "contact": "https://github.com/yusufyigitdev/rgb-tema-merkezi"},
     "device_supported": list(CHROMA_DEVICES),
@@ -2050,7 +2050,7 @@ class SteelSeriesBridge(VendorBridge):
 
     def _open(self):
         self.addr = steelseries_address()
-        self._post("game_metadata", {"game": SS_GAME, "game_display_name": "RGB Tema Merkezi",
+        self._post("game_metadata", {"game": SS_GAME, "game_display_name": "RGB Theme Center",
                                      "developer": "Yusuf Yigit", "deinitialize_timer_length_ms": 60000})
         self.events = []
         for ev, dtype, zones in SS_BINDINGS:
@@ -2891,7 +2891,7 @@ def run_gui():
     lock = single_instance()
     if lock is None:
         r = tk.Tk(); r.withdraw()
-        messagebox.showinfo(T("RGB Tema Merkezi"), T("Program zaten açık. Görev çubuğundaki pencereye bak."))
+        messagebox.showinfo("RGB Theme Center", T("Program zaten açık. Görev çubuğundaki pencereye bak."))
         r.destroy()
         return
 
@@ -2938,7 +2938,7 @@ def run_gui():
         except Exception:
             pass
     root.report_callback_exception = tk_error
-    root.title(T("RGB Tema Merkezi"))
+    root.title("RGB Theme Center")
     S = max(1.0, root.winfo_fpixels("1i") / 96.0)
 
     def px(n):
@@ -3686,7 +3686,7 @@ def run_gui():
     for k in range(3):
         waves.append([header.create_line(0, 0, 1, 1, smooth=True, width=w, capstyle="round")
                       for w in (px(14), px(7), px(2))])
-    h_title = header.create_text(px(86), px(44), anchor="w", text="RGB Tema Merkezi", font=F_TITLE, fill=TEXT)
+    h_title = header.create_text(px(86), px(44), anchor="w", text="RGB Theme Center", font=F_TITLE, fill=TEXT)
     h_sub = header.create_text(px(88), px(78), anchor="w", text="", font=F_B, fill=MUTED)
     h_chip = header.create_text(0, px(42), anchor="e", text="", font=F_BB, fill=TEXT)
     h_orb = [header.create_polygon(0, 0, 0, 0, 0, 0, width=0) for _ in range(4)]
@@ -4785,7 +4785,7 @@ def run_gui():
         def ask():
             settings["guncelleme_sorulan"] = res[0]
             save_settings(settings)
-            if messagebox.askyesno(T("RGB Tema Merkezi"),
+            if messagebox.askyesno("RGB Theme Center",
                                    T("Yeni sürüm var: {}. İndirme sayfasını açayım mı?").format(res[0])):
                 import webbrowser
                 webbrowser.open(res[1])
@@ -4979,7 +4979,7 @@ if __name__ == "__main__":
             import tkinter as tk
             from tkinter import messagebox
             r = tk.Tk(); r.withdraw()
-            messagebox.showerror("RGB Tema Merkezi", "openrgb-python paketi kurulamadi.\n"
+            messagebox.showerror("RGB Theme Center", "openrgb-python paketi kurulamadi.\n"
                                  "Internet baglantisini kontrol edip tekrar dene.")
         except Exception:
             print("openrgb-python paketi kurulamadi.")

@@ -14,7 +14,7 @@
             ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>RGB Tema Merkezi</DisplayName>
+    <DisplayName>RGB Theme Center</DisplayName>
     <PublisherDisplayName>Yusuf Yiğit</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -30,7 +30,7 @@
 
   <Applications>
     <Application Id="App" Executable="RGBTemaMerkezi.exe" EntryPoint="Windows.FullTrustApplication">
-      <uap:VisualElements DisplayName="RGB Tema Merkezi"
+      <uap:VisualElements DisplayName="RGB Theme Center"
                           Description="Bütün PC ışıklarını tek tıkla aynı renge getirir."
                           BackgroundColor="transparent"
                           Square150x150Logo="Assets\Square150x150Logo.png"
@@ -46,7 +46,7 @@
         </uap3:Extension>
         <desktop:Extension Category="windows.startupTask" Executable="RGBTemaBaslangic.exe"
                            EntryPoint="Windows.FullTrustApplication">
-          <desktop:StartupTask TaskId="RGBTemaBaslangic" Enabled="true" DisplayName="RGB Tema Merkezi" />
+          <desktop:StartupTask TaskId="RGBTemaBaslangic" Enabled="true" DisplayName="RGB Theme Center" />
         </desktop:Extension>
       </Extensions>
     </Application>

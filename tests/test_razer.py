@@ -68,7 +68,7 @@ def test_synapse_oturum_acar_renk_gonderir_ve_kapatir(app, chroma):
     b.set_color((80, 121, 133))
     assert wait_for(lambda: any(c[0] == "PUT" and c[1].endswith("/keyboard") for c in chroma))
     post = [c for c in chroma if c[0] == "POST"][0]
-    assert post[1] == "/razer/chromasdk" and post[2]["title"] == "RGB Tema Merkezi"
+    assert post[1] == "/razer/chromasdk" and post[2]["title"] == "RGB Theme Center"
     kb = [c for c in chroma if c[0] == "PUT" and c[1].endswith("/keyboard")][0]
     assert kb[2] == {"effect": "CHROMA_STATIC", "param": {"color": 80 | (121 << 8) | (133 << 16)}}
     assert wait_for(lambda: b.ok)
