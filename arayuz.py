@@ -74,8 +74,8 @@ EN_EXTRA = {
     "Görünmezse anakart ve RAM ışıkları için kurulumdaki PawnIO seçeneğini işaretleyip programı yeniden kur.":
         "The app drives lights through OpenRGB and starts it in the background by itself. Devices appear here within a few seconds. "
         "If they don't, reinstall the app with the PawnIO option checked for motherboard and RAM lighting.",
-    "Projeyi destekle": "Support the project", "RGB Tema Merkezi {} yayınlandı. İndirme sayfasını açayım mı?":
-        "RGB Tema Merkezi {} is out. Open the download page?",
+    "Projeyi destekle": "Support the project", "RGB Theme Center {} yayınlandı. İndirme sayfasını açayım mı?":
+        "RGB Theme Center {} is out. Open the download page?",
     "Renk döngüsü hazır temaları ve kendi temalarını sırayla gezer.": "Color cycle goes through the built-in and your own themes.",
     "Renk kodunu yaz ya da yukarıdan Renk seç'e bas.": "Type a color code or use Pick color above.",
     "Seçenekler": "Options", "Sonra": "Later", "Sürüm": "Version", "Tema adı": "Theme name",
@@ -121,8 +121,8 @@ EN_EXTRA = {
     "Güncellemeleri otomatik kur": "Install updates automatically",
     "Yeni sürüm çıkınca arka planda indirilip kurulur; oyun oynarken beklenir.":
         "New versions are downloaded and installed in the background; it waits while you're gaming.",
-    "RGB Tema Merkezi {} kuruluyor. Pencere birkaç saniye içinde kapanıp yeniden açılacak.":
-        "Installing RGB Tema Merkezi {}. The window will close and reopen in a few seconds.",
+    "RGB Theme Center {} kuruluyor. Pencere birkaç saniye içinde kapanıp yeniden açılacak.":
+        "Installing RGB Theme Center {}. The window will close and reopen in a few seconds.",
     "Ayar değiştirilemedi.": "The setting could not be changed.",
     "Bunun için \"Tema seçince Windows vurgu rengini de değiştir\" açık olmalı (Temalar sayfası).":
         "This needs \"Also change the Windows accent color\" turned on (Themes page).",
@@ -711,7 +711,7 @@ class MainWindow(FluentWindow):
         self.devices = []
         self.out_labels = {}
         self.tiles = {}
-        self.setWindowTitle(T("RGB Tema Merkezi"))
+        self.setWindowTitle("RGB Theme Center")
         self.setWindowIcon(app_icon(settings["hedef"]))
         self.resize(1120, 800)
         self.setMinimumSize(920, 640)
@@ -1794,7 +1794,7 @@ class MainWindow(FluentWindow):
                                            T("Yeni sürüm çıkınca arka planda indirilip kurulur; oyun oynarken beklenir."),
                                            [switch(s.get("otomatik_guncelle", True), au, m)]))
         gh = HyperlinkButton("https://github.com/yusufyigitdev/rgb-tema-merkezi", "GitHub")
-        g.addSettingCard(card_with(FIF.GITHUB, "RGB Tema Merkezi " + m.VERSION,
+        g.addSettingCard(card_with(FIF.GITHUB, "RGB Theme Center " + m.VERSION,
                                    "© Yusuf Yiğit · " + T("Açık kaynak, GPL-3.0 lisanslı"), [gh]))
         sup = PushButton(FIF.HEART, T("Destek ol"))
         sup.clicked.connect(self.open_support)
@@ -1834,7 +1834,7 @@ class MainWindow(FluentWindow):
                         self.bridge.call.emit(lambda: self.toast(msg, error=True))
                         return
                 if v:
-                    txt = self.T("RGB Tema Merkezi {} kuruluyor. Pencere birkaç saniye içinde kapanıp yeniden açılacak.").format(v)
+                    txt = self.T("RGB Theme Center {} kuruluyor. Pencere birkaç saniye içinde kapanıp yeniden açılacak.").format(v)
                     self.bridge.call.emit(lambda: self.toast(txt))
                 elif manual:
                     self.bridge.call.emit(lambda: self.toast("En son sürümü kullanıyorsun."))
@@ -1857,7 +1857,7 @@ class MainWindow(FluentWindow):
                 self.settings["guncelleme_sorulan"] = res[0]
                 self.save()
                 box = MessageBox(self.T("Yeni sürüm var"),
-                                 self.T("RGB Tema Merkezi {} yayınlandı. İndirme sayfasını açayım mı?").format(res[0]), self)
+                                 self.T("RGB Theme Center {} yayınlandı. İndirme sayfasını açayım mı?").format(res[0]), self)
                 box.yesButton.setText(self.T("İndir"))
                 box.cancelButton.setText(self.T("Sonra"))
                 if box.exec():
@@ -1976,7 +1976,7 @@ def run(m, lock_sock):
     if hasattr(Qt, "HighDpiScaleFactorRoundingPolicy"):
         QApplication.setHighDpiScaleFactorRoundingPolicy(Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setApplicationName("RGB Tema Merkezi")
+    app.setApplicationName("RGB Theme Center")
     try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("YusufYigit.RGBTemaMerkezi")
