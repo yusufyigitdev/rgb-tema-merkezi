@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 
-VERSION = "2.0.1"
+VERSION = "2.0.2"
 APP_NAME = "RGB Tema Merkezi"
 FROZEN = getattr(sys, "frozen", False)  # PyInstaller ile derlenmis exe mi?
 # Programin kendi dosyalari (logo, duvar kagitlari, kutuphane)
@@ -180,6 +180,8 @@ def _abgr(rgb):
 
 def backup_windows():
     """Ilk tema uygulanmadan once Windows'un mevcut ayarlarini saklar (bir kez)."""
+    if not WIN_LOOK:
+        return
     import base64
     import winreg
     if os.path.exists(BACKUP_PATH):
@@ -208,6 +210,8 @@ def _broadcast():
 
 
 def set_windows_accent(accent_hex, dark=True, taskbar=True, titlebars=True):
+    if not WIN_LOOK:
+        return
     import winreg
     backup_windows()
     base = hex_to_rgb(accent_hex)
@@ -233,6 +237,8 @@ def set_windows_accent(accent_hex, dark=True, taskbar=True, titlebars=True):
 
 
 def set_wallpaper(path):
+    if not WIN_LOOK:
+        return
     import ctypes
     import shutil
     if not os.path.exists(path):
@@ -255,6 +261,8 @@ def set_wallpaper(path):
 
 
 def restore_windows():
+    if not WIN_LOOK:
+        return False
     import base64
     import ctypes
     import winreg
@@ -316,6 +324,8 @@ def _reg_set_dword(path, name, value):
 
 
 def set_dark_mode(dark):
+    if not WIN_LOOK:
+        return
     backup_windows()
     _reg_set_dword(K_PERS, "AppsUseLightTheme", 0 if dark else 1)
     _reg_set_dword(K_PERS, "SystemUsesLightTheme", 0 if dark else 1)
@@ -323,22 +333,30 @@ def set_dark_mode(dark):
 
 
 def set_transparency(on):
+    if not WIN_LOOK:
+        return
     _reg_set_dword(K_PERS, "EnableTransparency", 1 if on else 0)
     _broadcast()
 
 
 def set_taskbar_align(center):
+    if not WIN_LOOK:
+        return
     _reg_set_dword(K_ADV, "TaskbarAl", 1 if center else 0)
     _broadcast()
 
 
 def set_accent_places(taskbar, titlebars):
+    if not WIN_LOOK:
+        return
     _reg_set_dword(K_PERS, "ColorPrevalence", 1 if taskbar else 0)
     _reg_set_dword(K_DWM, "ColorPrevalence", 1 if titlebars else 0)
     _broadcast()
 
 
 def set_wall_style(style_name):
+    if not WIN_LOOK:
+        return
     import winreg
     for name, style, tile in WALL_STYLES:
         if name == style_name:
@@ -515,6 +533,10 @@ def is_packaged():
 
 
 PACKAGED = is_packaged()
+# Microsoft Store surumu Windows'un gorunum ayarlarini (vurgu rengi, koyu mod, duvar kagidi...) DEGISTIRMEZ:
+# paket icinden yazilan kayit defteri degerleri Windows'a ulasmaz ve Store bunun icin gereken
+# "unvirtualizedResources" iznini vermedi. Store surumu yalnizca isiklari (ve monitor parlakligini) yonetir.
+WIN_LOOK = not PACKAGED
 STORE_ALIAS = "rgbtemamerkezi.exe"
 
 
@@ -530,6 +552,8 @@ def launch_cmd(*args):
 
 
 def set_auto_theme(enabled, light_at="07:30", dark_at="17:30"):
+    if not WIN_LOOK:
+        return
     flags = 0x08000000
     for tn in ("RGBTema_Acik", "RGBTema_Koyu"):
         subprocess.run(["schtasks", "/delete", "/tn", tn, "/f"], creationflags=flags,
@@ -604,6 +628,8 @@ def fullscreen_app_running():
 def run_scheduled_theme(dark, manual=False, wait_game=True):
     """Acik/koyu gecisi: Windows modu + o moda ait duvar kagidi, parlaklik, imlec, vurgu rengi,
     dokunmatik klavye, .theme dosyasi, gri tonlama ve kullanicinin betigi."""
+    if not WIN_LOOK:
+        return
     if not manual and postponed(load_settings()):
         return  # kullanici ertelemis
     if wait_game:  # tam ekran oyun varken en fazla 2 saat bekle, sonra uygula
@@ -827,16 +853,38 @@ def expected_dark(settings):
 def manual_switch(dark):
     """Elle (pencereden ya da kisayolla) gecis: tum gecis ayarlari uygulanir, otomatik gecis
     bir sonraki gecis saatine kadar beklenir (Auto Dark Mode da boyle davranir)."""
+    if not WIN_LOOK:
+        return
     s = load_settings()
     if s.get("oto_tema") or s.get("pil_koyu"):
         postpone(s)
     run_scheduled_theme(dark, manual=True, wait_game=False)
 
 
+def night_follow():
+    """Store surumu: Windows'un acik/koyu modunu degistirmez, yalnizca okur. Mod degistiyse gece modunu
+    ona uydurur; "koyu temada isiklari kis" aciksa ve pencere kapaliysa isiklari yeniden uygular."""
+    dark = not bool(_reg_get(K_PERS, "AppsUseLightTheme", 1))
+    s = load_settings()
+    if bool(s.get("gece_modu")) == dark:
+        return
+    s["gece_modu"] = dark
+    save_settings(s)
+    if s.get("gece_kis") and not gui_running():  # pencere aciksa degisikligi kendisi gorup uygular
+        client = connect(retries=2, wait=2.0)
+        try:
+            apply_all(client, s)
+        finally:
+            client.disconnect()
+
+
 def auto_tick(wait_game=False):
     """Olmasi gereken modu uygula. Kullanici modu Windows ayarlarindan elle degistirdiyse onu
     bir sonraki gecise kadar rahat birak."""
     if sys.platform != "win32":
+        return
+    if not WIN_LOOK:
+        night_follow()
         return
     s = load_settings()
     want = expected_dark(s)
@@ -1039,7 +1087,7 @@ def run_resident():
         return  # zaten calisiyor
     import threading
     hk = load_settings().get("kisayollar", True)
-    if hk:
+    if hk and WIN_LOOK:  # kisayollar yalnizca acik/koyu gecisi icindir
         threading.Thread(target=hotkey_loop, daemon=True).start()
     if load_settings().get("uyumlu_mod", True):
         start_bridges()
@@ -2061,6 +2109,8 @@ def dynamic_lighting_follows_theme():
 
 def set_dynamic_lighting_follow(on):
     """Dinamik Aydinlatma'yi Windows vurgu rengine bagla ya da bagi coz (Ayarlar'daki anahtarlarin aynisi)."""
+    if not WIN_LOOK:
+        return
     if sys.platform != "win32":
         return
     import winreg
@@ -2823,7 +2873,7 @@ def install_tk_translation(tk):
     tk.Misc._tr_patched = True
 
 
-SUPPORT_URL = "https://github.com/yusufyigitdev/rgb-tema-merkezi#destek-ol"
+SUPPORT_URL = "https://kreosus.com/yusufyigit" if PACKAGED else "https://github.com/yusufyigitdev/rgb-tema-merkezi#destek-ol"
 
 
 def run_gui():

@@ -129,6 +129,18 @@ EN_EXTRA = {
     "Gösterilmeyen uyarıları geri getir": "Bring back hidden warnings",
     "Geri getir": "Restore",
     "Uyarılar geri getirildi.": "Warnings restored.",
+    "Ekran": "Display", "Arka plan": "Background",
+    "Bir tema seç: bütün ışıkların yumuşakça o renge geçer.": "Pick a theme: all your lights fade smoothly to that color.",
+    "Windows koyu moda geçince ışıklar kendiliğinden kısılır": "Lights dim by themselves when Windows switches to dark mode",
+    "Işıklarınla birlikte monitör parlaklığını da buradan ayarla.": "Adjust your monitor brightness here, alongside your lights.",
+    "Hafif yardımcı: gece modunu izler ve ışıkları temada tutar. Penceresi yoktur.":
+        "Lightweight helper: follows night mode and keeps the lights on your theme. It has no window.",
+    "Program ışıkları OpenRGB ile yönetir ve onu arka planda kendisi başlatır. Birkaç saniye içinde cihazlar burada görünür. "
+    "Anakart ve RAM ışıkları için ayrıca ücretsiz PawnIO sürücüsü gerekir (pawnio.eu).":
+        "The app drives lights through OpenRGB and starts it in the background by itself. Devices appear here within a few seconds. "
+        "Motherboard and RAM lighting also needs the free PawnIO driver (pawnio.eu).",
+    "Işık sunucusuna (OpenRGB) bağlanılamadı; bağlantı gelince kendim bağlanırım.":
+        "Couldn't reach the lighting server (OpenRGB); the app will connect by itself once it's available.",
     "Yerleşim": "Fit", "Dil": "Language", "Ertele": "Postpone", "Devam et": "Resume", "Şehir": "City",
 }
 
@@ -718,7 +730,10 @@ class MainWindow(FluentWindow):
         self.p_settings = self.build_settings()
         self.addSubInterface(self.p_themes, FIF.PALETTE, T("Temalar"))
         self.addSubInterface(self.p_effects, FIF.BRIGHTNESS, T("Işık efektleri"))
-        self.addSubInterface(self.p_windows, FIF.BRUSH, T("Windows görünümü"))
+        if m.WIN_LOOK:
+            self.addSubInterface(self.p_windows, FIF.BRUSH, T("Windows görünümü"))
+        else:
+            self.addSubInterface(self.p_windows, FIF.BRIGHTNESS, T("Ekran"))
         self.addSubInterface(self.p_auto, FIF.DATE_TIME, T("Otomatik ve açılış"))
         self.addSubInterface(self.p_devices, FIF.IOT, T("Cihazlar"))
         self.navigationInterface.addItem("destek", FIF.HEART, T("Destek ol"), self.open_support,
@@ -811,7 +826,8 @@ class MainWindow(FluentWindow):
     # ================================================================== TEMALAR
     def build_themes(self):
         m, T, s = self.m, self.T, self.settings
-        pg = Page("temalar", T("Temalar"), T("Bir tema seç: ışıklar yumuşakça geçer, Windows vurgu rengi ve duvar kâğıdı da birlikte değişir."))
+        pg = Page("temalar", T("Temalar"), T("Bir tema seç: ışıklar yumuşakça geçer, Windows vurgu rengi ve duvar kâğıdı da birlikte değişir."
+                                              if m.WIN_LOOK else "Bir tema seç: bütün ışıkların yumuşakça o renge geçer."))
 
         hero = CardWidget(pg.view)
         hl = QHBoxLayout(hero)
@@ -883,15 +899,16 @@ class MainWindow(FluentWindow):
                 s[key] = bool(v)
                 self.save()
             return f
-        g.addSettingCard(card_with(FIF.BRUSH, T("Tema seçince Windows vurgu rengini de değiştir"),
-                                   T("görev çubuğu, Başlat, pencere başlıkları"),
-                                   [switch(s.get("windows_renk", True), opt("windows_renk"), m)]))
-        g.addSettingCard(card_with(FIF.PHOTO, T("Tema seçince duvar kâğıdını da değiştir"), None,
-                                   [switch(s.get("duvar_kagidi", True), opt("duvar_kagidi"), m)]))
-        rb = PushButton(FIF.HISTORY, T("Geri döndür"))
-        rb.clicked.connect(self.do_restore)
-        g.addSettingCard(card_with(FIF.HISTORY, T("Windows'u eski haline döndür"),
-                                   T("Bu program ilk değişiklikten önce Windows ayarlarının yedeğini aldı."), [rb]))
+        if m.WIN_LOOK:
+            g.addSettingCard(card_with(FIF.BRUSH, T("Tema seçince Windows vurgu rengini de değiştir"),
+                                       T("görev çubuğu, Başlat, pencere başlıkları"),
+                                       [switch(s.get("windows_renk", True), opt("windows_renk"), m)]))
+            g.addSettingCard(card_with(FIF.PHOTO, T("Tema seçince duvar kâğıdını da değiştir"), None,
+                                       [switch(s.get("duvar_kagidi", True), opt("duvar_kagidi"), m)]))
+            rb = PushButton(FIF.HISTORY, T("Geri döndür"))
+            rb.clicked.connect(self.do_restore)
+            g.addSettingCard(card_with(FIF.HISTORY, T("Windows'u eski haline döndür"),
+                                       T("Bu program ilk değişiklikten önce Windows ayarlarının yedeğini aldı."), [rb]))
         self.build_tiles()
         return pg
 
@@ -993,12 +1010,12 @@ class MainWindow(FluentWindow):
         m, s = self.m, self.settings
         self.set_target(led, name)
         jobs = []
-        if s.get("windows_renk", True):
+        if m.WIN_LOOK and s.get("windows_renk", True):
             jobs.append(("Windows renkleri", lambda: m.set_windows_accent(
                 acc, dark=not (s.get("oto_tema") or s.get("pil_koyu")), taskbar=s.get("renk_gorev", True),
                 titlebars=s.get("renk_baslik", True))))
         wp = m.wallpaper_path(name)
-        if s.get("duvar_kagidi", True) and os.path.exists(wp):
+        if m.WIN_LOOK and s.get("duvar_kagidi", True) and os.path.exists(wp):
             jobs.append(("duvar kâğıdı", lambda: m.set_wallpaper(wp)))
 
         def work():
@@ -1097,7 +1114,8 @@ class MainWindow(FluentWindow):
             self.engine.request()
             self.refresh_all()
         g.addSettingCard(card_with(FIF.QUIET_HOURS, T("Koyu temaya geçince ışıkları kıs (gece modu)"),
-                                   T("Otomatik açık/koyu tema ile birlikte çalışır"),
+                                   T("Otomatik açık/koyu tema ile birlikte çalışır" if m.WIN_LOOK
+                                     else "Windows koyu moda geçince ışıklar kendiliğinden kısılır"),
                                    [switch(s.get("gece_kis"), on_gk, m)]))
         gn_lbl = BodyLabel("")
         gn = Slider(Qt.Horizontal)
@@ -1126,6 +1144,10 @@ class MainWindow(FluentWindow):
     # ================================================================== WINDOWS
     def build_windows(self):
         m, T, s = self.m, self.T, self.settings
+        if not m.WIN_LOOK:  # Store surumu: Windows gorunumune dokunulmaz, yalnizca monitor parlakligi
+            pg = Page("windows", T("Ekran"), T("Işıklarınla birlikte monitör parlaklığını da buradan ayarla."))
+            self.build_brightness(pg)
+            return pg
         pg = Page("windows", T("Windows görünümü"), T("Etkinleştirilmemiş Windows'ta da çalışan kişiselleştirme ayarları."))
         g = pg.section(T("Görünüm"))
         dm = ComboBox()
@@ -1178,6 +1200,20 @@ class MainWindow(FluentWindow):
         fit.currentIndexChanged.connect(on_fit)
         g.addSettingCard(card_with(FIF.FIT_PAGE, T("Yerleşim"), None, [fit]))
 
+        self.build_brightness(pg)
+
+        g = pg.section(T("Araçlar"))
+        eb = PushButton(T("Yeniden başlat"))
+        eb.clicked.connect(lambda: self.run_bg(m.restart_explorer, "Gezgin yeniden başlatıldı"))
+        g.addSettingCard(card_with(FIF.SYNC, T("Gezgini yeniden başlat"),
+                                   T("Görev çubuğu bir an kaybolup geri gelir; açık pencereler kapanmaz."), [eb]))
+        rb = PushButton(T("Geri döndür"))
+        rb.clicked.connect(self.do_restore)
+        g.addSettingCard(card_with(FIF.HISTORY, T("Windows'u eski haline döndür"), None, [rb]))
+        return pg
+
+    def build_brightness(self, pg):
+        m, T = self.m, self.T
         g = pg.section(T("Ekran"))
         br_lbl = BodyLabel("…")
         br = Slider(Qt.Horizontal)
@@ -1209,20 +1245,72 @@ class MainWindow(FluentWindow):
             self.bridge.call.emit(done)
         threading.Thread(target=load_br, daemon=True).start()
 
-        g = pg.section(T("Araçlar"))
-        eb = PushButton(T("Yeniden başlat"))
-        eb.clicked.connect(lambda: self.run_bg(m.restart_explorer, "Gezgin yeniden başlatıldı"))
-        g.addSettingCard(card_with(FIF.SYNC, T("Gezgini yeniden başlat"),
-                                   T("Görev çubuğu bir an kaybolup geri gelir; açık pencereler kapanmaz."), [eb]))
-        rb = PushButton(T("Geri döndür"))
-        rb.clicked.connect(self.do_restore)
-        g.addSettingCard(card_with(FIF.HISTORY, T("Windows'u eski haline döndür"), None, [rb]))
-        return pg
-
     # ================================================================== OTOMATIK
     def build_auto(self):
         m, T, s = self.m, self.T, self.settings
         pg = Page("otomatik", T("Otomatik ve açılış"), T("Bunlar program kapalıyken de çalışır."))
+        if m.WIN_LOOK:
+            self.build_auto_theme(pg)
+        g = pg.section(T("Kısayollar ve arka plan") if m.WIN_LOOK else T("Arka plan"))
+
+        def save_bg(v):
+            s["arkaplan"] = bool(v)
+            self.save()
+            if v:
+                m.start_resident()
+
+        def save_hk(v):
+            s["kisayollar"] = bool(v)
+            self.save()
+
+            def job():
+                time.sleep(32)  # eski yardimci 30 sn icinde kapanir
+                m.start_resident()
+            threading.Thread(target=lambda: m._quiet(job), daemon=True).start()
+            self.toast("Kısayol ayarı yarım dakika içinde geçerli olur.")
+        g.addSettingCard(card_with(FIF.APPLICATION, T("Arka planda çalış"),
+                                   T("Hafif yardımcı: kısayollar, erteleme, pil durumu ve kaçırılan geçişler. Penceresi yoktur."
+                                     if m.WIN_LOOK else "Hafif yardımcı: gece modunu izler ve ışıkları temada tutar. Penceresi yoktur."),
+                                   [switch(s.get("arkaplan", True), save_bg, m)]))
+        if m.WIN_LOOK:
+            g.addSettingCard(card_with(FIF.COMMAND_PROMPT, T("Kısayollar"),
+                                       T("Ctrl+Alt+D: açık/koyu değiştir   ·   Ctrl+Alt+E: ertele / devam et"),
+                                       [switch(s.get("kisayollar", True), save_hk, m)]))
+
+        g = pg.section(T("Windows açılışı"))
+        if m.PACKAGED:
+            ob = PushButton(T("Ayarları aç"))
+            ob.clicked.connect(lambda: os.startfile("ms-settings:startupapps"))
+            g.addSettingCard(card_with(FIF.POWER_BUTTON, T("Bilgisayar açılınca ışıkları uygula"),
+                                       T("Windows'un Başlangıç uygulamaları listesinden yönetilir."), [ob]))
+        else:
+            def toggle_startup(v):
+                try:
+                    m.set_startup(bool(v))
+                    self.toast(T("Açılışta ışıkları uygulama: ") + T("açık" if v else "kapalı"))
+                except Exception as e:
+                    self.toast("{}: {}".format(T("Hata"), e), error=True)
+            g.addSettingCard(card_with(FIF.POWER_BUTTON, T("Bilgisayar açılınca ışıkları ve parlaklığı uygula"),
+                                       T("pencere açılmadan, arka planda"),
+                                       [switch(m.startup_enabled(), toggle_startup, m)]))
+            sb = PushButton(T("Oluştur"))
+            sb.clicked.connect(lambda: self.run_bg(m.make_shortcut, "Masaüstüne kısayol oluşturuldu."))
+            g.addSettingCard(card_with(FIF.LINK, T("Masaüstüne kısayol oluştur"), None, [sb]))
+        if not m.PACKAGED:  # Store paketinde klasor Windows tarafindan baska yere yonlendirilir, Gezgin acamaz
+            db = PushButton(FIF.FOLDER, T("Klasörü aç"))
+            db.clicked.connect(lambda: os.startfile(m.DATA_DIR))
+            g.addSettingCard(card_with(FIF.DOCUMENT, T("Ayar ve hata kaydı klasörü"), m.DATA_DIR, [db]))
+
+        self.km_group = pg.section(T("Kişiselleştirme Merkezi"))
+        self.km_group.hide()
+        self.km_card = None
+        if sys.platform == "win32" and m.WIN_LOOK:
+            threading.Thread(target=lambda: (lambda r: self.bridge.call.emit(lambda: self.km_show(r)))(
+                m.km_status()), daemon=True).start()
+        return pg
+
+    def build_auto_theme(self, pg):
+        m, T, s = self.m, self.T, self.settings
         sunv = {}
 
         def recompute():
@@ -1340,61 +1428,6 @@ class MainWindow(FluentWindow):
         g.addSettingCard(card_with(FIF.FILTER, T("Koyu temada ekranı gri tonlamaya al"),
                                    T("gece göz yorgunluğu için siyah-beyaz ekran"),
                                    [switch(s.get("gri_koyu"), save_gray, m)]))
-
-        g = pg.section(T("Kısayollar ve arka plan"))
-
-        def save_bg(v):
-            s["arkaplan"] = bool(v)
-            self.save()
-            if v:
-                m.start_resident()
-
-        def save_hk(v):
-            s["kisayollar"] = bool(v)
-            self.save()
-
-            def job():
-                time.sleep(32)  # eski yardimci 30 sn icinde kapanir
-                m.start_resident()
-            threading.Thread(target=lambda: m._quiet(job), daemon=True).start()
-            self.toast("Kısayol ayarı yarım dakika içinde geçerli olur.")
-        g.addSettingCard(card_with(FIF.APPLICATION, T("Arka planda çalış"),
-                                   T("Hafif yardımcı: kısayollar, erteleme, pil durumu ve kaçırılan geçişler. Penceresi yoktur."),
-                                   [switch(s.get("arkaplan", True), save_bg, m)]))
-        g.addSettingCard(card_with(FIF.COMMAND_PROMPT, T("Kısayollar"),
-                                   T("Ctrl+Alt+D: açık/koyu değiştir   ·   Ctrl+Alt+E: ertele / devam et"),
-                                   [switch(s.get("kisayollar", True), save_hk, m)]))
-
-        g = pg.section(T("Windows açılışı"))
-        if m.PACKAGED:
-            ob = PushButton(T("Ayarları aç"))
-            ob.clicked.connect(lambda: os.startfile("ms-settings:startupapps"))
-            g.addSettingCard(card_with(FIF.POWER_BUTTON, T("Bilgisayar açılınca ışıkları uygula"),
-                                       T("Windows'un Başlangıç uygulamaları listesinden yönetilir."), [ob]))
-        else:
-            def toggle_startup(v):
-                try:
-                    m.set_startup(bool(v))
-                    self.toast(T("Açılışta ışıkları uygulama: ") + T("açık" if v else "kapalı"))
-                except Exception as e:
-                    self.toast("{}: {}".format(T("Hata"), e), error=True)
-            g.addSettingCard(card_with(FIF.POWER_BUTTON, T("Bilgisayar açılınca ışıkları ve parlaklığı uygula"),
-                                       T("pencere açılmadan, arka planda"),
-                                       [switch(m.startup_enabled(), toggle_startup, m)]))
-            sb = PushButton(T("Oluştur"))
-            sb.clicked.connect(lambda: self.run_bg(m.make_shortcut, "Masaüstüne kısayol oluşturuldu."))
-            g.addSettingCard(card_with(FIF.LINK, T("Masaüstüne kısayol oluştur"), None, [sb]))
-        db = PushButton(FIF.FOLDER, T("Klasörü aç"))
-        db.clicked.connect(lambda: os.startfile(m.DATA_DIR))
-        g.addSettingCard(card_with(FIF.DOCUMENT, T("Ayar ve hata kaydı klasörü"), m.DATA_DIR, [db]))
-
-        self.km_group = pg.section(T("Kişiselleştirme Merkezi"))
-        self.km_group.hide()
-        self.km_card = None
-        if sys.platform == "win32":
-            threading.Thread(target=lambda: (lambda r: self.bridge.call.emit(lambda: self.km_show(r)))(
-                m.km_status()), daemon=True).start()
-        return pg
 
     def mode_card(self, mode, title, icon):
         m, T, s = self.m, self.T, self.settings
@@ -1549,6 +1582,18 @@ class MainWindow(FluentWindow):
         rb = PushButton(T("Geri getir"))
         rb.clicked.connect(restore)
         g2.addSettingCard(card_with(FIF.HISTORY, T("Gösterilmeyen uyarıları geri getir"), None, [rb]))
+        if self.m.WIN_LOOK:
+            self.build_dynamic_lighting(pg)
+        QTimer.singleShot(1500, self.refresh_coop)
+        self._coop_timer = QTimer(self)
+        self._coop_timer.timeout.connect(self.refresh_coop)
+        self._coop_timer.start(15000)  # uretici programi sonradan acilip kapanabilir
+        self.dev_page = pg
+        self.build_device_tabs()
+        return pg
+
+    def build_dynamic_lighting(self, pg):
+        T = self.T
         g3 = pg.section(T("Windows Dinamik Aydınlatma"))
 
         def dl(v):
@@ -1564,13 +1609,6 @@ class MainWindow(FluentWindow):
         g3.addSettingCard(card_with(FIF.BRIGHTNESS, T("Dinamik Aydınlatma cihazlarını temaya bağla"),
                                     T("Bunu destekleyen her marka cihaz, temanın Windows vurgu rengiyle yanar"),
                                     [ob, switch(self.m.dynamic_lighting_follows_theme(), dl, self.m)]))
-        QTimer.singleShot(1500, self.refresh_coop)
-        self._coop_timer = QTimer(self)
-        self._coop_timer.timeout.connect(self.refresh_coop)
-        self._coop_timer.start(15000)  # uretici programi sonradan acilip kapanabilir
-        self.dev_page = pg
-        self.build_device_tabs()
-        return pg
 
     def refresh_coop(self):
         T, m = self.T, self.m
@@ -1591,7 +1629,10 @@ class MainWindow(FluentWindow):
         lay.addWidget(SubtitleLabel(T("Işıklı cihaz bulunamadı")))
         lay.addWidget(self.hint_label(
             "Program ışıkları OpenRGB ile yönetir ve onu arka planda kendisi başlatır. Birkaç saniye içinde cihazlar burada görünür. "
-            "Görünmezse anakart ve RAM ışıkları için kurulumdaki PawnIO seçeneğini işaretleyip programı yeniden kur."))
+            "Görünmezse anakart ve RAM ışıkları için kurulumdaki PawnIO seçeneğini işaretleyip programı yeniden kur."
+            if not m.PACKAGED else
+            "Program ışıkları OpenRGB ile yönetir ve onu arka planda kendisi başlatır. Birkaç saniye içinde cihazlar burada görünür. "
+            "Anakart ve RAM ışıkları için ayrıca ücretsiz PawnIO sürücüsü gerekir (pawnio.eu)."))
         h = HyperlinkButton(m.OPENRGB_URL, T("OpenRGB hakkında"))
         lay.addWidget(h, 0, Qt.AlignLeft)
         return w
@@ -1869,7 +1910,8 @@ class MainWindow(FluentWindow):
             while True:
                 kind, data = self.engine.out.get_nowait()
                 if kind == "baglanti_yok":
-                    self.toast("Işık sunucusuna (OpenRGB) bağlanılamadı. Windows görünümü özellikleri çalışıyor; bağlantı gelince kendim bağlanırım.", error=True)
+                    self.toast("Işık sunucusuna (OpenRGB) bağlanılamadı. Windows görünümü özellikleri çalışıyor; bağlantı gelince kendim bağlanırım."
+                               if m.WIN_LOOK else "Işık sunucusuna (OpenRGB) bağlanılamadı; bağlantı gelince kendim bağlanırım.", error=True)
                 elif kind == "kayit":
                     if data:
                         self.toast("Açılış rengi anakarta kaydedildi. Bilgisayar açılırken bu renkte yanacak.")
@@ -1967,7 +2009,7 @@ def run(m, lock_sock):
     if "--deneme" in sys.argv:  # derleme testi: pencere acilip kapanabiliyor mu?
         def done():
             with open(os.path.join(m.DATA_DIR, "deneme_ok"), "w", encoding="utf-8") as f:
-                f.write("{} {}".format(m.VERSION, len(win.devices)))
+                f.write("{} {} {}".format(m.VERSION, len(win.devices), "magaza" if m.PACKAGED else "normal"))
             win.close()
         QTimer.singleShot(4000, done)
     else:

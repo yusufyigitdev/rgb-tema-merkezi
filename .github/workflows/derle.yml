@@ -135,6 +135,39 @@ jobs:
           if (Get-Service RGBTemaOpenRGB -ErrorAction SilentlyContinue) { throw "kaldirmadan sonra OpenRGB hizmeti kaldi" }
           Write-Host "Surucu + OpenRGB hizmeti kurulumu ve kaldirma: TAMAM"
 
+      # Store paketi Microsoft'a gitmeden once gercekten kurulup acilmali ve Windows gorunumune dokunmamali
+      - name: Microsoft Store paketi testi
+        shell: pwsh
+        run: |
+          $k = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock"
+          New-Item $k -Force | Out-Null
+          Set-ItemProperty $k AllowDevelopmentWithoutDevLicense 1 -Type DWord
+          Get-Process "RGB Tema Merkezi","OpenRGB" -ErrorAction SilentlyContinue | Stop-Process -Force
+          $pers = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
+          $once = (Get-ItemProperty $pers | Out-String) + (Get-ItemProperty "HKCU:\Control Panel\Desktop").WallPaper
+          Add-AppxPackage -Register (Resolve-Path build\msix\AppxManifest.xml)
+          $pkg = Get-AppxPackage YusufYiit.RGBTemaMerkezi
+          if (-not $pkg) { throw "Store paketi kurulamadi" }
+          $veri = Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)\LocalCache\Roaming\RGB Tema Merkezi"
+          Start-Process (Join-Path $env:LOCALAPPDATA "Microsoft\WindowsApps\rgbtemamerkezi.exe") -ArgumentList '--deneme'
+          $ok = $null
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep 1
+            $ok = Get-ChildItem "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)" -Recurse -Filter deneme_ok -ErrorAction SilentlyContinue | Select-Object -First 1
+          }
+          $log = Join-Path $veri "rgb_tema_hata.log"
+          if (Test-Path $log) { Write-Host "--- hata kaydi ---"; Get-Content $log -Tail 40 }
+          if (-not $ok) { throw "Store paketi acilamadi" }
+          $icerik = Get-Content $ok.FullName
+          Write-Host "Store paketi acildi: $icerik ($($ok.FullName))"
+          if ($icerik -notmatch "magaza") { throw "program Store paketinde calistigini anlamadi" }
+          if ((Test-Path $log) -and (Select-String -Path $log -Pattern "yeni arayuz yuklenemedi|BEKLENMEYEN HATA" -Quiet)) { throw "Store paketi hata verdi" }
+          $sonra = (Get-ItemProperty $pers | Out-String) + (Get-ItemProperty "HKCU:\Control Panel\Desktop").WallPaper
+          if ($once -ne $sonra) { throw "Store paketi Windows gorunumunu degistirdi" }
+          Get-Process RGBTema*,OpenRGB -ErrorAction SilentlyContinue | Stop-Process -Force
+          Remove-AppxPackage $pkg.PackageFullName
+          Write-Host "Store paketi: TAMAM"
+
       - name: Çıktıları sakla
         uses: actions/upload-artifact@v4
         with:

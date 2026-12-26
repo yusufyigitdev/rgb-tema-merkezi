@@ -35,6 +35,17 @@ class C:
 
 @pytest.fixture
 def win(app):
+    yield from make_win(app)
+
+
+@pytest.fixture
+def store_win(app):
+    """Microsoft Store surumu: paket icinde calisir, Windows gorunumune dokunmaz."""
+    app.PACKAGED, app.WIN_LOOK = True, False
+    yield from make_win(app)
+
+
+def make_win(app):
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import arayuz
     from PySide6.QtWidgets import QApplication
@@ -121,3 +132,26 @@ def test_efekt_dugmesine_tiklamak_modu_degistirir_ve_kaydeder(win):
         pump(qapp, 100)
         assert w.engine.get("mode") == mode
         assert w.m.load_settings()["efekt"] == mode
+
+
+def test_magaza_surumu_windowsa_dokunmaz(store_win):
+    w, calls, qapp = store_win
+    for p in (w.p_themes, w.p_effects, w.p_windows, w.p_auto, w.p_devices, w.p_settings):
+        w.switchTo(p)
+        pump(qapp, 100)
+    pump(qapp, 500)
+    assert len(w.devices) == 4
+    name, led, acc = w.m.TEMALAR[3]
+    w.apply_theme(name, led, acc)
+    pump(qapp, 600)
+    assert w.settings["hedef"] == led  # isiklar degisir
+    assert not {"set_windows_accent", "set_wallpaper", "manual_switch", "set_auto_theme"} & set(calls)
+
+
+def test_magaza_surumunde_windows_metni_gorunmez(store_win):
+    from PySide6.QtWidgets import QLabel
+    w, calls, qapp = store_win
+    texts = " | ".join(x.text() for x in w.findChildren(QLabel))
+    for bad in ("vurgu rengi", "uvar kâğıdı", "Görev çubuğu", "Dinamik Aydınlatma", "Otomatik geçiş", "Ctrl+Alt"):
+        assert bad not in texts, bad
+    assert "Monitör parlaklığı" in texts
