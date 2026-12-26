@@ -4,6 +4,8 @@
 
 <p align="center"><img src="ekran_goruntuleri/acilis.png" width="520" alt="RGB Theme Center splash screen"></p>
 
+<p align="center"><b><a href="https://apps.microsoft.com/detail/9P47K8K792B1">⬇️ Get it free from the Microsoft Store</a></b></p>
+
 **One click puts your PC lights and your Windows look on the same color.**
 Pick a theme and your keyboard, mouse, fans, graphics card and motherboard lights, the Windows accent color (taskbar, Start, title bars) and the wallpaper all change together.
 
@@ -29,6 +31,10 @@ One app for the lights, Windows Settings for the accent color, something else fo
 - **Windows Dynamic Lighting:** any brand of device that supports Windows 11's lighting system can be linked to the theme's Windows accent color with one switch
 
 ## Install
+
+**Recommended:** [Get it from the Microsoft Store](https://apps.microsoft.com/detail/9P47K8K792B1).
+
+**Without the Store:**
 
 1. Download **RGB-Tema-Merkezi-…-kurulum.exe** (installer) or **…-tasinabilir.zip** (portable) from [Releases](../../releases) and run it. That's it.
    - **OpenRGB is included**; the app starts it in the background by itself.

@@ -4,6 +4,8 @@
 
 <p align="center"><img src="ekran_goruntuleri/acilis.png" width="520" alt="RGB Tema Merkezi açılış ekranı"></p>
 
+<p align="center"><b><a href="https://apps.microsoft.com/detail/9P47K8K792B1">⬇️ Microsoft Store'dan ücretsiz indir</a></b></p>
+
 **Tek tıkla bilgisayarının ışıklarını ve Windows görünümünü aynı renge getirir.**
 Bir tema seçtiğinde klavye, mouse, fanlar, ekran kartı ve anakart ışıkları; Windows vurgu rengi (görev çubuğu, Başlat, pencere başlıkları) ve duvar kâğıdı birlikte değişir.
 
@@ -36,6 +38,10 @@ Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için
 ![Işık efektleri](ekran_goruntuleri/efekt.png)
 
 ## Kurulum
+
+**Önerilen:** [Microsoft Store'dan indir](https://apps.microsoft.com/detail/9P47K8K792B1).
+
+**Store kullanmak istemezsen:**
 
 1. [Sürümler](../../releases) sayfasından **RGB-Tema-Merkezi-…-kurulum.exe** dosyasını indirip çalıştır. Hepsi bu.
    - **OpenRGB programla birlikte gelir**, ayrıca indirmen gerekmez; program onu arka planda kendisi başlatır.
