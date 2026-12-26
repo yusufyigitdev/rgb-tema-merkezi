@@ -143,6 +143,9 @@ jobs:
           New-Item $k -Force | Out-Null
           Set-ItemProperty $k AllowDevelopmentWithoutDevLicense 1 -Type DWord
           Get-Process "RGB Tema Merkezi","OpenRGB" -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 2
+          $gercek = Join-Path $env:APPDATA "RGB Tema Merkezi"  # onceki testlerin ayarlari: yeni bilgisayar gibi baslasin
+          Remove-Item $gercek -Recurse -Force -ErrorAction SilentlyContinue
           $pers = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"
           $once = (Get-ItemProperty $pers | Out-String) + (Get-ItemProperty "HKCU:\Control Panel\Desktop").WallPaper
           Add-AppxPackage -Register (Resolve-Path build\msix\AppxManifest.xml)
@@ -153,11 +156,16 @@ jobs:
           $ok = $null
           for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
             Start-Sleep 1
-            $ok = Get-ChildItem "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)" -Recurse -Filter deneme_ok -ErrorAction SilentlyContinue | Select-Object -First 1
+            $ok = Get-ChildItem "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)",$gercek -Recurse -Filter deneme_ok -ErrorAction SilentlyContinue | Select-Object -First 1
           }
           $log = Join-Path $veri "rgb_tema_hata.log"
           if (Test-Path $log) { Write-Host "--- hata kaydi ---"; Get-Content $log -Tail 40 }
-          if (-not $ok) { throw "Store paketi acilamadi" }
+          if (-not $ok) {
+            Get-Process | Where-Object { $_.Name -match "RGBTema|OpenRGB" } | Format-Table Name,Id,MainWindowTitle,StartTime,Path
+            Get-ChildItem "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)",$gercek -Recurse -ErrorAction SilentlyContinue | Select-Object -First 60 FullName | Format-Table -Wrap
+            Get-WinEvent -FilterHashtable @{LogName='Application'; StartTime=(Get-Date).AddMinutes(-3)} -ErrorAction SilentlyContinue | Select-Object -First 8 TimeCreated,ProviderName,Message | Format-List
+            throw "Store paketi acilamadi"
+          }
           $icerik = Get-Content $ok.FullName
           Write-Host "Store paketi acildi: $icerik ($($ok.FullName))"
           if ($icerik -notmatch "magaza") { throw "program Store paketinde calistigini anlamadi" }
