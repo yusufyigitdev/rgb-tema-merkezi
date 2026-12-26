@@ -1,8 +1,8 @@
-# RGB Tema Merkezi
+# RGB Theme Center
 
 🇬🇧 [English](README.en.md)
 
-<p align="center"><img src="ekran_goruntuleri/acilis.png" width="520" alt="RGB Tema Merkezi açılış ekranı"></p>
+<p align="center"><img src="ekran_goruntuleri/acilis.png" width="520" alt="RGB Theme Center açılış ekranı"></p>
 
 <p align="center"><b><a href="https://apps.microsoft.com/detail/9P47K8K792B1">⬇️ Microsoft Store'dan ücretsiz indir</a></b></p>
 
@@ -13,7 +13,7 @@ Bir tema seçtiğinde klavye, mouse, fanlar, ekran kartı ve anakart ışıklar�
 
 ## Neden?
 
-Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için başka bir şey… Üstelik aynı renk kodu her cihazda farklı görünür: klavye pembeye, fanlar turuncuya kaçar. RGB Tema Merkezi bunu çözer:
+Işıklar için bir program, Windows rengi için ayarlar, duvar kâğıdı için başka bir şey… Üstelik aynı renk kodu her cihazda farklı görünür: klavye pembeye, fanlar turuncuya kaçar. RGB Theme Center bunu çözer:
 
 - **Tek tıkla tema:** ışıklar + Windows vurgu rengi + duvar kâğıdı birlikte.
 - **Cihaz başına renk eşitleme:** her cihazın kırmızı/yeşil/mavi gücü ayrı ayarlanır, böylece aynı renk her cihazda gözle aynı görünür. Ayarlar her renk için ayrı saklanır.
@@ -93,7 +93,7 @@ GitHub'da `main` dalına her gönderimde **Derle** iş akışı bunları otomati
 
 ## Destek ol
 
-RGB Tema Merkezi ücretsiz ve açık kaynaklı; tek bir kişi tarafından geliştiriliyor. İşine yaradıysa:
+RGB Theme Center ücretsiz ve açık kaynaklı; tek bir kişi tarafından geliştiriliyor. İşine yaradıysa:
 
 - ☕ **[Kreosus'tan destek ol](https://kreosus.com/yusufyigit)** — tek seferlik ya da aylık, istediğin kadar. Uygulamanın gelişmesine doğrudan katkı olur.
 - ⭐ Bu depoya **yıldız** ver; daha çok kişinin bulmasını sağlar.

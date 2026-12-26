@@ -1,8 +1,8 @@
-# Gizlilik Politikası / Privacy Policy — RGB Tema Merkezi
+# Gizlilik Politikası / Privacy Policy — RGB Theme Center
 
 **Türkçe**
 
-RGB Tema Merkezi hiçbir kişisel veri toplamaz, saklamaz veya üçüncü taraflarla paylaşmaz.
+RGB Theme Center hiçbir kişisel veri toplamaz, saklamaz veya üçüncü taraflarla paylaşmaz.
 
 - Program internete bağlanmaz ve analiz/izleme (telemetri) içermez.
 - Işık kontrolü, yalnızca aynı bilgisayarda çalışan OpenRGB programıyla yerel bağlantı (127.0.0.1) üzerinden yapılır.

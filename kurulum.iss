@@ -4,17 +4,20 @@
 #ifndef Surum
   #define Surum "1.0.0"
 #endif
+; Ad: klasor ve dosya adi (degistirme: eski kurulumlar guncellenemez). Gorunen: kullanicinin gordugu ad
 #define Ad "RGB Tema Merkezi"
+#define Gorunen "RGB Theme Center"
 #define Exe "RGB Tema Merkezi.exe"
 
 [Setup]
 AppId={{6F3B9C2E-4A71-4D8B-9E2F-52C1A7D0B3E4}
-AppName={#Ad}
+AppName={#Gorunen}
 AppVersion={#Surum}
-AppVerName={#Ad} {#Surum}
+AppVerName={#Gorunen} {#Surum}
 AppPublisher=Yusuf Yiğit
 DefaultDirName={autopf}\{#Ad}
-DefaultGroupName={#Ad}
+DefaultGroupName={#Gorunen}
+UsePreviousGroup=no
 DisableProgramGroupPage=yes
 ; Yonetici izni istemeden kullanicinin kendi klasorune kurar
 PrivilegesRequired=lowest
@@ -44,14 +47,20 @@ Name: "surucu"; Description: "Anakart, RAM ve fan ışıkları için PawnIO sür
 Source: "LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "dist\{#Ad}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
+[InstallDelete]
+; eski adli kisayollar guncellemede kalmasin
+Type: files; Name: "{userprograms}\{#Ad}\{#Ad}.lnk"
+Type: dirifempty; Name: "{userprograms}\{#Ad}"
+Type: files; Name: "{autodesktop}\{#Ad}.lnk"; Tasks: masaustu
+
 [Icons]
-Name: "{group}\{#Ad}"; Filename: "{app}\{#Exe}"
-Name: "{autodesktop}\{#Ad}"; Filename: "{app}\{#Exe}"; Tasks: masaustu
+Name: "{group}\{#Gorunen}"; Filename: "{app}\{#Exe}"
+Name: "{autodesktop}\{#Gorunen}"; Filename: "{app}\{#Exe}"; Tasks: masaustu
 
 [Run]
 ; arka plan yardimcisini (kisayollar, erteleme) hemen baslat; sessiz guncellemede de calisir
 Filename: "{app}\{#Exe}"; Parameters: "--arkaplan"; Flags: nowait runasoriginaluser
-Filename: "{app}\{#Exe}"; Description: "{#Ad}'ni şimdi aç"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#Exe}"; Description: "{#Gorunen}'ı şimdi aç"; Flags: nowait postinstall skipifsilent
 ; otomatik guncelleme pencere acikken yapildiysa pencereyi yeniden ac
 Filename: "{app}\{#Exe}"; Flags: nowait runasoriginaluser; Check: PencereyiAc
 

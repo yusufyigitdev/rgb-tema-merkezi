@@ -7,13 +7,13 @@
 Aşağıdaki metni olduğu gibi yapıştır:
 
 > **runFullTrust:** RGB Theme Center is a classic Win32 desktop application (Python/PySide6, packaged with PyInstaller). It talks to the locally running OpenRGB service over 127.0.0.1 to control PC lighting, and calls Win32 APIs (SystemParametersInfo, DDC/CI monitor brightness via dxva2).
->
-> **unvirtualizedResources:** The app's core feature is changing the user's Windows personalization settings together with their PC lighting: accent color (HKCU\Software\Microsoft\Windows\DWM and Explorer\Accent), light/dark mode and transparency (HKCU\...\Themes\Personalize), taskbar alignment (Explorer\Advanced) and wallpaper (HKCU\Control Panel\Desktop). With registry write virtualization these writes would only reach the package's private hive and Windows would never see them, so the app could not work. The app only writes these user-level personalization values, backs up the originals before the first change, and offers a one-click "Restore original Windows look" button. File system virtualization is disabled so that settings in %APPDATA%\RGB Tema Merkezi are shared with the user's existing installation.
+
+2.0.2: `unvirtualizedResources` izni Microsoft tarafından reddedildi (23 Aralık 2026, 10.6.3) ve paketten çıkarıldı. Store sürümü Windows görünümünü değiştirmez; yalnızca ışıkları ve monitör parlaklığını yönetir.
 
 ## Properties
 - Category: **Personalization** (Kişiselleştirme), alt kategori yoksa boş bırak.
-- Privacy policy URL: https://github.com/yusufyigitdev/rgb-tema-merkezi/blob/main/GIZLILIK.md
-- Support contact: https://github.com/yusufyigitdev/rgb-tema-merkezi/issues
+- Privacy policy: "Provide privacy policy text" seçilir, `GIZLILIK.md` içindeki metin yapıştırılır. **GitHub bağlantısı kabul edilmiyor.**
+- Support contact: GitHub bağlantısı kabul edilmiyor; e-posta ya da kendi web adresi yazılır.
 - System requirements: "Requires the free OpenRGB app for lighting control" notu.
 
 ## Age ratings
