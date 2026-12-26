@@ -4,7 +4,7 @@ name: Derle
 # (ornek: v1.0.0) Surumler sayfasina yayinlar. Elle de baslatilabilir.
 on:
   push:
-    branches: [main, deneme]  # deneme: derlenir ve test edilir ama yayinlanmaz
+    branches: [main, deneme, magaza]  # deneme, magaza: derlenir ve test edilir ama yayinlanmaz
     paths:
       - "rgb_tema_merkezi.pyw"
       - "arayuz.py"
@@ -178,7 +178,7 @@ jobs:
             dist/*.msix
 
       - name: Deneme ön sürümü (yalnızca test; programların otomatik güncellemesi ön sürümleri almaz)
-        if: github.ref == 'refs/heads/deneme'
+        if: github.ref == 'refs/heads/deneme' || github.ref == 'refs/heads/magaza'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: deneme-${{ steps.surum.outputs.surum }}-${{ github.run_number }}
@@ -186,7 +186,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           prerelease: true
           body: Geliştirici testi içindir. Kullanmayın; son sürüm için Latest olanı indirin.
-          files: dist/*kurulum.exe
+          files: |
+            dist/*kurulum.exe
+            dist/*.msix
 
       - name: Sürüm yayınla
         if: github.ref == 'refs/heads/main'

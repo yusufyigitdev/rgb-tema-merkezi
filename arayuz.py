@@ -690,7 +690,7 @@ class Page(ScrollArea):
 
     def section(self, title):
         g = SettingCardGroup(title, self.view)
-        self.lay.addWidget(g)
+        self.lay.addWidget(g, 0, Qt.AlignTop)  # az icerikli sayfada bolumler arasi bosluk acilmasin
         self.lay.addSpacing(18)
         return g
 
